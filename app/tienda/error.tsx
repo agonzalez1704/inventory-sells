@@ -45,7 +45,7 @@ export default function TiendaError({
         </button>
         <Link
           href="/tienda"
-          className="inline-flex h-11 items-center justify-center rounded-xl border border-tienda-200 bg-white px-5 text-sm font-semibold text-tienda-700 transition-colors hover:bg-tienda-50"
+          className="inline-flex h-11 items-center justify-center rounded-xl border border-tienda-200 bg-white px-5 text-sm font-semibold text-tienda-700 dark:border-border dark:bg-background dark:text-foreground transition-colors hover:bg-tienda-50"
         >
           Volver al catálogo
         </Link>

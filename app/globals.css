@@ -35,6 +35,9 @@
   --color-tienda-900: hsl(var(--tienda-900));
   --color-tienda-950: hsl(var(--tienda-950));
 
+  /* Behind product photos. White everywhere but Ruli's dark store. */
+  --color-pozo: #fff;
+
   --color-brand: hsl(var(--brand));
   --color-brand-strong: hsl(var(--brand-strong));
   --color-brand-soft: hsl(var(--brand-soft));
@@ -132,6 +135,56 @@
     --brand-foreground: 45 90% 80%;
   }
 
+  /* Ruli's storefront in its landing's palette (modules/landing): near-black
+     page, lifted cards, red as the primary action. Paired with `dark`. */
+  .tienda-oscura {
+    --page: 240 4% 4%;
+    --background: 240 3% 7%;
+    --foreground: 240 5% 95%;
+    --muted: 240 3% 11%;
+    --muted-foreground: 240 3% 56%;
+    --border: 240 3% 16%;
+    /* 60-30-10: black page, powder blue for photos and secondary accents,
+       poppy red only for actions. */
+    --ring: 351 95% 46%;
+    --primary: 351 95% 46%;
+    --primary-foreground: 0 0% 100%;
+    /* @theme resolves --color-* once on :root, so a subtree that changes the
+       channels above must re-resolve them here or keep the light values. */
+    --color-page: hsl(var(--page));
+    --color-background: hsl(var(--background));
+    --color-foreground: hsl(var(--foreground));
+    --color-border: hsl(var(--border));
+    --color-ring: hsl(var(--ring));
+    --color-muted: hsl(var(--muted));
+    --color-muted-foreground: hsl(var(--muted-foreground));
+    --color-primary: hsl(var(--primary));
+    --color-primary-foreground: hsl(var(--primary-foreground));
+    --color-accent: hsl(var(--accent));
+    --color-accent-foreground: hsl(var(--accent-foreground));
+    --color-accent-soft: hsl(var(--accent-soft));
+    --color-brand: hsl(var(--brand));
+    --color-brand-strong: hsl(var(--brand-strong));
+    --color-brand-soft: hsl(var(--brand-soft));
+    --color-brand-foreground: hsl(var(--brand-foreground));
+    /* Pale tints the light store uses for selected rows and notices: here they
+       become dark tints of the same hue, so nothing flashes white. */
+    --color-tienda-50: hsl(var(--tienda-900) / 0.3);
+    --color-tienda-100: hsl(var(--tienda-900) / 0.5);
+    --color-tienda-200: hsl(var(--tienda-800) / 0.6);
+    --color-green-50: hsl(142 45% 11%);
+    --color-green-100: hsl(142 45% 15%);
+    --color-green-700: hsl(142 60% 60%);
+    --color-amber-50: hsl(38 50% 11%);
+    --color-amber-100: hsl(38 50% 15%);
+    --color-amber-700: hsl(38 90% 62%);
+    --color-red-50: hsl(0 50% 12%);
+    --color-tienda-500: #e60629;
+    --color-tienda-600: #e60629;
+    --color-tienda-700: #c40523;
+    --color-pozo: #bee4f7;
+  }
+
   * {
     border-color: hsl(var(--border));
   }
@@ -162,4 +215,35 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+/* Ruli's dark store: dark-red text meant for pale backgrounds (links, "le
+   queda a") reads as the palette's powder blue; red stays for actions. Unlayered, so it outranks the utilities. Not a var
+   remap: tienda-700 is also the hover of the red buttons, which must stay red. */
+/* The 30: powder-blue panels (filters, order rail, brand tiles) inside the
+   dark store. Swaps the tokens, so whatever they hold reads dark on blue. */
+.tienda-oscura .polvo {
+  --background: 200 79% 86%;
+  --foreground: 240 4% 5%;
+  --muted: 200 55% 80%;
+  --muted-foreground: 220 12% 30%;
+  --border: 200 30% 66%;
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+}
+.tienda-oscura .polvo .text-tienda-700,
+.tienda-oscura .polvo .text-tienda-800 {
+  color: #c40523;
+}
+
+.tienda-oscura .text-tienda-700,
+.tienda-oscura .text-tienda-800,
+.tienda-oscura .hover\:text-tienda-700:hover,
+.tienda-oscura .hover\:text-tienda-800:hover {
+  color: #bee4f7;
 }

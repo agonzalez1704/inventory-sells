@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
-import { Poppins } from "next/font/google";
+import { Archivo, Poppins } from "next/font/google";
 import {
   MonitorSmartphone,
   Wrench,
@@ -17,6 +17,7 @@ import { CartProvider } from "@/modules/tienda/CartProvider";
 import { CartButton } from "@/modules/tienda/CartDrawer";
 import { BuscadorEncabezado } from "@/modules/tienda/BuscadorEncabezado";
 import { MARCA } from "@/lib/marca";
+import { PortalesDentro } from "@/components/ui/portal-container";
 import { prettyPhone, waHref } from "@/lib/wa-tienda";
 
 const display = Poppins({
@@ -25,6 +26,13 @@ const display = Poppins({
   variable: "--font-display",
   display: "swap",
 });
+
+// Ruli's store wears its landing: same black, red and wide Archivo, so going
+// from the home page to the catalog doesn't feel like leaving the shop.
+// `dark` turns on every dark: variant below; .tienda-oscura (globals.css)
+// swaps the dark grays for the landing's palette.
+const RULI = MARCA.id === "ruli";
+const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
 
 export const metadata: Metadata = {
   // The template names the shop once, for every page under /tienda. A product
@@ -50,6 +58,13 @@ const [PRIMERA, ...RESTO] = MARCA.tienda.nombre.split(" ");
 const SEGUNDA = RESTO.join(" ");
 
 function Wordmark({ light = false }: { light?: boolean }) {
+  if (RULI)
+    return (
+      <Link href="/" className="flex shrink-0 items-center" aria-label={`${MARCA.tienda.nombre} — inicio`}>
+        {/* eslint-disable-next-line @next/next/no-img-element -- static brand asset in public/, sized by height */}
+        <img src="/landing/ruli-logo-blanco.webp" alt={MARCA.tienda.nombre} width={640} height={320} className="h-8 w-auto sm:h-9" />
+      </Link>
+    );
   return (
     <Link href="/tienda" className="flex items-center gap-2" aria-label={MARCA.tienda.nombre}>
       <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-tienda-600 text-white shadow-sm shadow-tienda-600/30">
@@ -80,12 +95,17 @@ export default async function TiendaLayout({
     <CartProvider>
     <TiendaInfoProvider valor={tienda}>
     <div
-      className={`${display.variable} flex min-h-screen flex-col bg-[#f5f8ff] text-foreground`}
+      className={
+        RULI
+          ? `${archivo.variable} [--font-display:var(--font-archivo)] dark tienda-oscura flex min-h-screen flex-col bg-[#0b0b0c] text-foreground [font-family:var(--font-archivo),system-ui,sans-serif]`
+          : `${display.variable} flex min-h-screen flex-col bg-[#f5f8ff] text-foreground`
+      }
     >
+      <PortalesDentro>
       {/* Utility bar — not on phones: the same promises sit on the product
           page and at the foot of the catalog, and here they cost 36px above
           the search on every screen. */}
-      <div className="hidden bg-linear-to-r from-tienda-800 to-tienda-900 text-tienda-50 sm:block">
+      <div className={RULI ? "hidden" : "hidden bg-linear-to-r from-tienda-800 to-tienda-900 text-tienda-50 sm:block"}>
         <div className="mx-auto flex h-9 max-w-6xl items-center justify-between px-4 text-xs sm:px-6">
           <span className="inline-flex items-center gap-1.5">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -119,7 +139,9 @@ export default async function TiendaLayout({
       </div>
 
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-border bg-white/85 backdrop-blur-sm">
+      <header
+        className={`sticky top-0 z-30 border-b border-border backdrop-blur-sm ${RULI ? "bg-[#0b0b0c]/85" : "bg-white/85"}`}
+      >
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 xl:max-w-7xl">
           <Wordmark />
           {/* Desktop search. Suspense: it reads the URL's query, and without a
@@ -138,7 +160,11 @@ export default async function TiendaLayout({
               href={waHref(whatsapp)}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-green-600 px-4 text-sm font-semibold text-white shadow-sm shadow-green-600/30 transition-colors hover:bg-green-700"
+              className={
+                RULI
+                  ? "inline-flex h-10 items-center gap-2 rounded-xl border border-white/25 px-4 text-sm font-semibold transition-colors hover:border-white/60"
+                  : "inline-flex h-10 items-center gap-2 rounded-xl bg-green-600 px-4 text-sm font-semibold text-white shadow-sm shadow-green-600/30 transition-colors hover:bg-green-700"
+              }
             >
               <MessageCircle className="h-4 w-4" />
               <span className="hidden sm:inline">WhatsApp</span>
@@ -156,16 +182,22 @@ export default async function TiendaLayout({
           <div className="sm:col-span-2 lg:col-span-1">
             <Wordmark />
             <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted-foreground">
-              Pantallas, baterías y refacciones para celular. Calidad original y
-              genérica, con garantía.
+              {MARCA.tienda.descripcion}
             </p>
           </div>
           <FooterCol
             title="Catálogo"
-            items={[
-              ["Pantallas", "/tienda?cat=pantallas"],
-              ["Todo el catálogo", "/tienda"],
-            ]}
+            items={
+              RULI
+                ? [
+                    ["Buscar por carro", "/#carro"],
+                    ["Todo el catálogo", "/tienda"],
+                  ]
+                : [
+                    ["Pantallas", "/tienda?cat=pantallas"],
+                    ["Todo el catálogo", "/tienda"],
+                  ]
+            }
           />
           <FooterCol
             title="Ayuda"
@@ -204,6 +236,7 @@ export default async function TiendaLayout({
           </p>
         </div>
       </footer>
+      </PortalesDentro>
     </div>
     </TiendaInfoProvider>
     </CartProvider>

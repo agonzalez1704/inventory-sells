@@ -194,7 +194,7 @@ export function ModeloCompra({
                       <span
                         aria-hidden
                         className={cn(
-                          "h-5 w-5 shrink-0 rounded-full bg-white",
+                          "h-5 w-5 shrink-0 rounded-full bg-white dark:bg-background",
                           on ? "border-[6px] border-tienda-600" : "border-[1.5px] border-muted-foreground/40",
                         )}
                       />

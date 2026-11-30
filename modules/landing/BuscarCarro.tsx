@@ -14,8 +14,8 @@ const n = (x: number) => x.toLocaleString("es-MX");
 const porNombre = (a: string, b: string) => a.localeCompare(b, "es");
 
 const select =
-  "max-w-full cursor-pointer appearance-none truncate border-0 border-b-[3px] border-[#d71f2a] bg-transparent bg-[length:10px_10px] bg-no-repeat pb-1 pr-10 font-[inherit] text-[#f2f2f3] outline-none focus-visible:border-white disabled:cursor-not-allowed disabled:border-white/15 disabled:text-[#55555b] " +
-  "bg-[image:linear-gradient(45deg,transparent_50%,#d71f2a_50%),linear-gradient(135deg,#d71f2a_50%,transparent_50%)] bg-[position:calc(100%-16px)_60%,calc(100%-6px)_60%]";
+  "max-w-full cursor-pointer appearance-none truncate border-0 border-b-[3px] border-[#e60629] bg-transparent bg-[length:10px_10px] bg-no-repeat pb-1 pr-10 font-[inherit] text-[#f2f2f3] outline-none focus-visible:border-white disabled:cursor-not-allowed disabled:border-white/15 disabled:text-[#55555b] " +
+  "bg-[image:linear-gradient(45deg,transparent_50%,#e60629_50%),linear-gradient(135deg,#e60629_50%,transparent_50%)] bg-[position:calc(100%-16px)_60%,calc(100%-6px)_60%]";
 
 export function BuscarCarro({
   modelos,
@@ -43,7 +43,7 @@ export function BuscarCarro({
   return (
     <div className="relative mx-auto grid max-w-[1240px] items-end gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-16">
       <div className="flex min-w-0 flex-col gap-8 lg:gap-10">
-        <span className="text-sm font-semibold text-[#ff5a63]">Busca por carro</span>
+        <span className="text-sm font-semibold text-[#bee4f7]">Busca por carro</span>
         <h2 className="m-0 text-[clamp(52px,6.4vw,84px)] font-black uppercase leading-[0.9] tracking-[-0.02em] [font-stretch:125%]">
           ¿Qué carro
           <br />
@@ -92,7 +92,7 @@ export function BuscarCarro({
         </p>
         <Link
           href={href}
-          className="flex h-[60px] items-center justify-between rounded-2xl bg-[#d71f2a] px-6 text-[17px] font-bold text-white transition-[transform,background-color] duration-150 hover:bg-[#bd1a24] active:scale-[0.97]"
+          className="flex h-[60px] items-center justify-between rounded-2xl bg-[#e60629] px-6 text-[17px] font-bold text-white transition-[transform,background-color] duration-150 hover:bg-[#c40523] active:scale-[0.97]"
         >
           {marca ? "Ver sus piezas" : "Ver el catálogo"} <span aria-hidden="true">→</span>
         </Link>

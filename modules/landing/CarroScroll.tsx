@@ -200,7 +200,7 @@ export function CarroScroll({
             <li
               key={i}
               data-activo={i === 0}
-              className="h-9 w-1 rounded bg-white/20 transition-colors duration-200 data-[activo=true]:bg-[#d71f2a]"
+              className="h-9 w-1 rounded bg-white/20 transition-colors duration-200 data-[activo=true]:bg-[#e60629]"
             />
           ))}
         </ol>

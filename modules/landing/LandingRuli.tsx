@@ -133,7 +133,7 @@ export async function LandingRuli() {
         }
         final={
           <div className="flex flex-col gap-3.5">
-            <span className="text-[15px] font-semibold text-[#ff5a63]">Suspensión</span>
+            <span className="text-[15px] font-semibold text-[#bee4f7]">Suspensión</span>
             <h2 className="m-0 text-[clamp(34px,9vw,52px)] font-black leading-none [font-stretch:115%]">Amortiguadores</h2>
             <p className="m-0 text-[17px] text-[#b4b4b9]">
               {suspension ? `${n(suspension.n)} piezas de suspensión, ` : "Toda la suspensión, "}
@@ -141,7 +141,7 @@ export async function LandingRuli() {
             </p>
             <Link
               href={suspension ? tienda("sis", suspension.value) : "/tienda"}
-              className="inline-flex h-[52px] items-center self-start rounded-2xl bg-[#d71f2a] px-6 text-base font-bold text-white transition-transform duration-150 hover:bg-[#bd1a24] active:scale-[0.97]"
+              className="inline-flex h-[52px] items-center self-start rounded-2xl bg-[#e60629] px-6 text-base font-bold text-white transition-transform duration-150 hover:bg-[#c40523] active:scale-[0.97]"
             >
               Ver suspensión
             </Link>
@@ -152,13 +152,13 @@ export async function LandingRuli() {
       <section id="carro" className="relative scroll-mt-4 overflow-hidden border-t border-white/[0.06] px-4 py-20 sm:px-12 sm:py-28">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute -right-48 -top-32 size-[760px] rounded-full bg-[radial-gradient(circle,rgba(215,31,42,0.22),transparent_65%)]"
+          className="pointer-events-none absolute -right-48 -top-32 size-[760px] rounded-full bg-[radial-gradient(circle,rgba(230,6,41,0.22),transparent_65%)]"
         />
         <BuscarCarro modelos={modelos} armadoras={armadoras} total={facetas?.total ?? 0} />
       </section>
 
       {sistemas.length > 0 && (
-        <section id="sistemas" className="px-4 py-20 sm:px-12 sm:py-28">
+        <section id="sistemas" className="bg-[#bee4f7] px-4 py-20 text-[#0b0b0c] sm:px-12 sm:py-28">
           <div className="mx-auto flex max-w-[1240px] flex-col gap-8 sm:gap-10">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <h2 className={titulo}>
@@ -166,7 +166,7 @@ export async function LandingRuli() {
                 <br />
                 sistema
               </h2>
-              <p className="m-0 max-w-[340px] text-base leading-relaxed text-[#8d8d93]">
+              <p className="m-0 max-w-[340px] text-base leading-relaxed text-[#0b0b0c]/65">
                 Lo que hay hoy en el catálogo, por sistema. El número se actualiza solo.
               </p>
             </div>
@@ -178,7 +178,7 @@ export async function LandingRuli() {
                   <Link
                     key={s.value}
                     href={tienda("sis", s.value)}
-                    className={`group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-white/[0.07] bg-[#141416] p-5 transition-colors duration-200 hover:border-[#d71f2a]/70 sm:p-6 ${
+                    className={`group relative flex flex-col justify-between overflow-hidden rounded-[22px] border border-transparent bg-[#0b0b0c] p-5 text-[#f2f2f3] transition-colors duration-200 hover:border-[#e60629]/70 sm:p-6 ${
                       grande ? "col-span-2 min-h-[320px] sm:min-h-[420px] lg:row-span-2 lg:min-h-0" : "min-h-[200px] lg:min-h-0"
                     }`}
                   >
@@ -196,12 +196,12 @@ export async function LandingRuli() {
                       />
                     )}
                     {/* Keeps the name legible over the photo. */}
-                    <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t from-[#141416] to-transparent" />
+                    <span aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-2/3 bg-linear-to-t from-[#0b0b0c] to-transparent" />
                     <span className="relative flex items-start justify-between">
                       <span className="text-[13px] font-semibold tabular-nums text-[#8d8d93]">{String(i + 1).padStart(2, "0")}</span>
                       <span
                         aria-hidden="true"
-                        className="grid size-10 place-items-center rounded-full bg-white/10 text-lg transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:bg-[#d71f2a]"
+                        className="grid size-10 place-items-center rounded-full bg-white/10 text-lg transition-[transform,background-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:bg-[#e60629]"
                       >
                         ↗
                       </span>
@@ -225,14 +225,14 @@ export async function LandingRuli() {
                 <Link
                   key={s.value}
                   href={tienda("sis", s.value)}
-                  className="inline-flex h-12 items-center gap-2.5 rounded-full border border-white/[0.12] px-5 text-[15px] font-semibold transition-colors hover:border-[#d71f2a]"
+                  className="inline-flex h-12 items-center gap-2.5 rounded-full border border-[#0b0b0c]/20 px-5 text-[15px] font-semibold transition-colors hover:border-[#e60629]"
                 >
-                  {s.value} <span className="tabular-nums text-[#8d8d93]">{n(s.n)}</span>
+                  {s.value} <span className="tabular-nums text-[#0b0b0c]/55">{n(s.n)}</span>
                 </Link>
               ))}
               <Link
                 href="/tienda"
-                className="inline-flex h-12 items-center gap-2.5 rounded-full bg-[#f2f2f3] px-5 text-[15px] font-bold text-[#0b0b0c] transition-transform duration-150 active:scale-[0.97]"
+                className="inline-flex h-12 items-center gap-2.5 rounded-full bg-[#0b0b0c] px-5 text-[15px] font-bold text-[#f2f2f3] transition-transform duration-150 active:scale-[0.97]"
               >
                 Todo el catálogo{facetas?.total ? ` · ${n(facetas.total)}` : ""} <span aria-hidden="true">→</span>
               </Link>
@@ -255,8 +255,8 @@ export async function LandingRuli() {
                     className="group flex items-center gap-6 pr-6 sm:gap-12 sm:pr-12"
                   >
                     <span
-                      className={`text-[clamp(56px,10vw,120px)] font-black uppercase leading-none tracking-[-0.02em] [font-stretch:125%] transition-colors group-hover:text-[#d71f2a] ${
-                        i % 2 ? "text-transparent [-webkit-text-stroke:1.5px_rgba(255,255,255,0.32)] group-hover:[-webkit-text-stroke-color:#d71f2a]" : ""
+                      className={`text-[clamp(56px,10vw,120px)] font-black uppercase leading-none tracking-[-0.02em] [font-stretch:125%] transition-colors group-hover:text-[#e60629] ${
+                        i % 2 ? "text-transparent [-webkit-text-stroke:1.5px_rgba(255,255,255,0.32)] group-hover:[-webkit-text-stroke-color:#e60629]" : ""
                       }`}
                     >
                       {m.value}
@@ -264,7 +264,7 @@ export async function LandingRuli() {
                     <span className="flex flex-col text-sm tabular-nums text-[#8d8d93]">
                       <b className="text-[22px] text-[#f2f2f3]">{n(m.n)}</b>piezas
                     </span>
-                    <span aria-hidden="true" className="size-3.5 rounded-full bg-[#d71f2a]" />
+                    <span aria-hidden="true" className="size-3.5 rounded-full bg-[#e60629]" />
                   </Link>
                 ))}
               </div>
@@ -273,7 +273,7 @@ export async function LandingRuli() {
         </section>
       )}
 
-      <section id="comprar" className="scroll-mt-4 px-4 py-20 sm:px-12 sm:py-28">
+      <section id="comprar" className="scroll-mt-4 bg-[#bee4f7] px-4 py-20 text-[#0b0b0c] sm:px-12 sm:py-28">
         <div className="mx-auto flex max-w-[1240px] flex-col gap-10 sm:gap-14">
           <h2 className={titulo}>
             Cómo
@@ -282,20 +282,20 @@ export async function LandingRuli() {
           </h2>
           <ol className="m-0 grid list-none gap-3 p-0 sm:gap-4 md:grid-cols-3">
             {PASOS.map((p, i) => (
-              <li key={p.titulo} className="flex flex-col gap-5 rounded-[22px] border border-white/[0.07] bg-[#141416] px-6 py-7 sm:px-7 sm:py-8">
-                <span className="text-[clamp(64px,8vw,88px)] font-black leading-[0.8] text-transparent [-webkit-text-stroke:1.5px_rgba(255,255,255,0.32)] [font-stretch:125%]">
+              <li key={p.titulo} className="flex flex-col gap-5 rounded-[22px] border border-[#0b0b0c]/15 bg-white/35 px-6 py-7 sm:px-7 sm:py-8">
+                <span className="text-[clamp(64px,8vw,88px)] font-black leading-[0.8] text-transparent [-webkit-text-stroke:1.5px_#e60629] [font-stretch:125%]">
                   {String(i + 1).padStart(2, "0")}
                 </span>
                 <h3 className="m-0 text-2xl font-extrabold">{p.titulo}</h3>
-                <p className="m-0 text-base leading-relaxed text-[#8d8d93]">{p.texto}</p>
+                <p className="m-0 text-base leading-relaxed text-[#0b0b0c]/65">{p.texto}</p>
               </li>
             ))}
           </ol>
         </div>
       </section>
 
-      <section className="px-4 pb-20 sm:px-12 sm:pb-28">
-        <div className="relative mx-auto grid max-w-[1240px] items-end gap-8 overflow-hidden rounded-[28px] bg-[#d71f2a] px-6 py-12 sm:px-16 sm:py-[72px] lg:grid-cols-[1fr_auto] lg:gap-12">
+      <section className="px-4 py-20 sm:px-12 sm:py-28">
+        <div className="relative mx-auto grid max-w-[1240px] items-end gap-8 overflow-hidden rounded-[28px] bg-[#e60629] px-6 py-12 sm:px-16 sm:py-[72px] lg:grid-cols-[1fr_auto] lg:gap-12">
           <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_85%_0%,rgba(255,255,255,0.22),transparent_55%)]" />
           <div className="relative flex min-w-0 flex-col gap-4">
             <h2 className="m-0 text-[clamp(30px,7vw,80px)] font-black uppercase leading-[0.88] tracking-[-0.02em] text-white [font-stretch:125%]">

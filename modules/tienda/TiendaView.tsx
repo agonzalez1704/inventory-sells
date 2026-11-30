@@ -175,7 +175,7 @@ export function TiendaView({
       <div
         className={cn(
           // Desktop searches from the site header (BuscadorEncabezado).
-          "sticky top-16 -mx-4 border-b border-border/60 bg-[#f5f8ff] px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:hidden",
+          "sticky top-16 -mx-4 border-b border-border/60 bg-[#f5f8ff] dark:bg-[#0b0b0c] px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:hidden",
           buscando ? "z-50" : "z-20",
         )}
       >
@@ -232,11 +232,11 @@ export function TiendaView({
                   key={m.value}
                   type="button"
                   onClick={() => aplicar({ ...SIN_FILTROS, marca: [m.value] })}
-                  className="flex h-16 w-20 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background p-2 transition-colors hover:border-tienda-300"
+                  className="polvo flex h-16 w-20 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background p-2 transition-colors hover:border-tienda-300"
                 >
                   {logo ? (
                     // eslint-disable-next-line @next/next/no-img-element -- static brand asset
-                    <img src={logo.src} alt={logo.alt} className="max-h-7 max-w-full object-contain" />
+                    <img src={logo.src} alt={logo.alt} className="max-h-7 max-w-full object-contain mix-blend-multiply" />
                   ) : (
                     <span className="text-sm font-bold text-tienda-700">{m.value.slice(0, 2).toUpperCase()}</span>
                   )}
@@ -259,7 +259,7 @@ export function TiendaView({
       </HojaFiltros>
 
       <div className="mt-4 lg:grid lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-8 xl:grid-cols-[240px_minmax(0,1fr)_280px]">
-        <aside className="hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:pr-1">
+        <aside className="polvo hidden lg:sticky lg:top-20 lg:block lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto lg:rounded-2xl lg:p-4">
           <PanelFiltros facetas={facetas} filtros={filtros} onCambio={aplicar} vehiculoArriba />
         </aside>
 
@@ -353,7 +353,7 @@ export function TiendaView({
           )}
         </div>
 
-        <aside className="hidden xl:sticky xl:top-20 xl:block xl:self-start">
+        <aside className="polvo hidden xl:sticky xl:top-20 xl:block xl:self-start xl:rounded-2xl">
           <RielPedido />
         </aside>
       </div>
@@ -601,14 +601,14 @@ export function ModeloCard({
     >
       <span
         className={cn(
-          "flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-border",
+          "flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-pozo ring-1 ring-border",
           agotado && "opacity-60",
           tarjeta && "lg:aspect-4/3 lg:h-auto lg:w-full lg:rounded-none lg:ring-0",
         )}
       >
         {m.imagen ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={foto(m.imagen, 384)} alt="" loading="lazy" className="h-full w-full object-contain p-1" />
+          <img src={foto(m.imagen, 384)} alt="" loading="lazy" className="h-full w-full object-contain p-1 mix-blend-multiply" />
         ) : (
           <Smartphone className="h-7 w-7 text-muted-foreground/40" />
         )}

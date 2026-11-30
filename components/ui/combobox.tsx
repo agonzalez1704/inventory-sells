@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { PortalContainer } from "@/components/ui/portal-container";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { Check, ChevronDown, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -92,8 +93,9 @@ function ComboboxContent({
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<ComboboxPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset" | "anchor">) {
+  const contenedor = React.useContext(PortalContainer);
   return (
-    <ComboboxPrimitive.Portal>
+    <ComboboxPrimitive.Portal container={contenedor}>
       {/* z-[60]: above the drawers and modals (z-50) it usually opens from. */}
       <ComboboxPrimitive.Positioner
         side={side}

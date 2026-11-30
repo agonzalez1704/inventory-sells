@@ -72,7 +72,7 @@ export function ProductoDetalle({
             )}
           </div>
         </div>
-        <aside className="hidden xl:sticky xl:top-20 xl:block xl:self-start">
+        <aside className="polvo hidden xl:sticky xl:top-20 xl:block xl:self-start xl:rounded-2xl">
           <RielPedido />
         </aside>
       </div>
@@ -217,10 +217,10 @@ function RejaMini({ titulo, items }: { titulo: string; items: RelacionadoProduct
               !r.disponible && "opacity-75",
             )}
           >
-            <div className="mb-3 flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-muted/40">
+            <div className="mb-3 flex aspect-square items-center justify-center overflow-hidden rounded-xl bg-pozo">
               {r.imagen ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={foto(r.imagen, 256)} alt={r.nombre} loading="lazy" className="h-full w-full object-contain" />
+                <img src={foto(r.imagen, 256)} alt={r.nombre} loading="lazy" className="h-full w-full object-contain mix-blend-multiply" />
               ) : (
                 <Smartphone className="h-8 w-8 text-muted-foreground/40" />
               )}

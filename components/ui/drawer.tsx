@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { PortalContainer } from "@/components/ui/portal-container";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 import { cn } from "@/lib/utils";
 
@@ -98,8 +99,9 @@ function DrawerContent({
   overlay?: boolean;
 }) {
   const { swipeDirection, showSwipeHandle } = React.useContext(DrawerContext);
+  const contenedor = React.useContext(PortalContainer);
   return (
-    <DrawerPortal>
+    <DrawerPortal container={contenedor}>
       {overlay && <DrawerOverlay />}
       <DrawerPrimitive.Viewport data-slot="drawer-viewport" className="pointer-events-none fixed inset-0 z-50 select-none">
         <DrawerPrimitive.Popup
