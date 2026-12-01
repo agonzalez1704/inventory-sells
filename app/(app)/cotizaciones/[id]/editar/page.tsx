@@ -6,6 +6,7 @@ import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { getPermisos } from "@/lib/auth/profile";
 import { CotizacionBuilder } from "@/modules/cotizaciones/CotizacionBuilder";
+import { hayVehiculos } from "@/modules/vehiculos/actions";
 import type { SalesProduct } from "@/modules/sales/SalesScreen";
 import type { PickerCustomer } from "@/modules/customers/CustomerPicker";
 
@@ -33,7 +34,7 @@ export default async function EditarCotizacionPage({ params }: { params: Promise
   if (c.estado !== "borrador" && c.estado !== "pendiente") redirect(`/cotizaciones/${id}`);
 
   const insforge = await createInsForgeServerClient();
-  const [{ data: productData }, { data: customerData }, { data: itemData }] = await Promise.all([
+  const [{ data: productData }, { data: customerData }, { data: itemData }, porVehiculo] = await Promise.all([
     insforge.database
       .from("products")
       // First page only; the builder searches the database from here.
@@ -49,6 +50,7 @@ export default async function EditarCotizacionPage({ params }: { params: Promise
       .order("is_system", { ascending: false })
       .order("nombre", { ascending: true }),
     insforgeAdmin.database.from("cotizacion_items").select("product_id, qty").eq("cotizacion_id", id),
+    hayVehiculos(),
   ]);
 
   const items = ((itemData ?? []) as { product_id: string | null; qty: number }[])
@@ -80,6 +82,7 @@ export default async function EditarCotizacionPage({ params }: { params: Promise
         <h1 className="mt-2 text-2xl font-semibold tracking-tight">Editar cotización</h1>
       </div>
       <CotizacionBuilder
+        porVehiculo={porVehiculo}
         verCostos={verCostos}
         products={(productData ?? []) as SalesProduct[]}
         productosDeLaCotizacion={(itemProductData ?? []) as SalesProduct[]}

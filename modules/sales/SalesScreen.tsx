@@ -14,7 +14,6 @@ import {
   Plus,
   Printer,
   QrCode,
-  Car,
   Search,
   SearchX,
   ShoppingCart,
@@ -44,8 +43,9 @@ import { saldoDeCliente } from "@/modules/garantias/cliente-actions";
 import { misInventariosAjenos } from "@/modules/sucursales/actions";
 import { crearCotizacion } from "@/modules/cotizaciones/actions";
 import { AnotarDemanda } from "@/modules/demanda/AnotarDemanda";
-import { VehiculoPicker, guardarReciente, nombreVehiculo } from "@/modules/vehiculos/VehiculoPicker";
-import { piezasDeVehiculo, type PiezaVehiculo, type Vehiculo } from "@/modules/vehiculos/actions";
+import { nombreVehiculo } from "@/modules/vehiculos/VehiculoPicker";
+import { Chip, ModoBusqueda, PanelVehiculo, useBusquedaVehiculo } from "@/modules/vehiculos/BusquedaVehiculo";
+import type { PiezaVehiculo } from "@/modules/vehiculos/actions";
 import { demandaReciente, type DemandaReciente } from "@/modules/demanda/actions";
 import { guardarComprobante } from "./comprobantes";
 import { asignarTerminalVenta } from "@/modules/config/terminales";
@@ -296,23 +296,6 @@ function ProductRow({ p, inCart, onAdd }: { p: SalesProduct; inCart: number; onA
   );
 }
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm whitespace-nowrap capitalize",
-        active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-const SIN_SISTEMA = "_sin";
 
 export function SalesScreen({
   products,
@@ -392,13 +375,6 @@ export function SalesScreen({
   const [anotar, setAnotar] = useState<{ texto: string; productId: string | null } | null>(null);
   // Search by car: the counter's first question at Ruli.
   const [modo, setModo] = useState<"texto" | "vehiculo">("texto");
-  const [vehiculo, setVehiculo] = useState<Vehiculo | null>(null);
-  const [familia, setFamilia] = useState<string | null>(null);
-  const [sistema, setSistema] = useState<string | null>(null);
-  const [marcaPieza, setMarcaPieza] = useState<string | null>(null);
-  const [soloStock, setSoloStock] = useState(false);
-  const [piezas, setPiezas] = useState<PiezaVehiculo[]>([]);
-  const [cargandoVeh, setCargandoVeh] = useState(false);
   const [pedidosPrevios, setPedidosPrevios] = useState<DemandaReciente[]>([]);
   const [recibo, setRecibo] = useState<{ ticket: TicketData; usoSaldo: number; saldoRestante: number } | null>(null);
   const [ultima, setUltima] = useState<Ultima | null>(null);
@@ -532,45 +508,27 @@ export function SalesScreen({
 
   // The car decides the results while it is set; the text search is untouched
   // behind it, so switching back finds what was already there.
-  useEffect(() => {
-    if (!vehiculo) {
-      setPiezas([]);
-      return;
-    }
-    let vivo = true;
-    setCargandoVeh(true);
-    piezasDeVehiculo({
-      marca: vehiculo.marca,
-      modelo: vehiculo.modelo,
-      anio: vehiculo.anio,
-      version: vehiculo.version ?? null,
-      soloStock,
-    })
-      .then((rows) => {
-        if (!vivo) return;
-        setPiezas(rows);
-        recordar(
-          rows.map((r) => ({
-            id: r.id,
-            inventory_id: r.inventory_id,
-            sku: r.sku,
-            name: r.name,
-            brand: null,
-            size: null,
-            category: r.familia_nombre,
-            price_cents: r.price_cents,
-            cost_cents: r.cost_cents,
-            quantity: r.quantity,
-            image_url: r.image_url,
-          })) as SalesProduct[],
-        );
-      })
-      .catch(() => vivo && setPiezas([]))
-      .finally(() => vivo && setCargandoVeh(false));
-    return () => {
-      vivo = false;
-    };
-  }, [vehiculo, soloStock, recordar, products]);
+  const alCargarVeh = useCallback(
+    (rows: PiezaVehiculo[]) =>
+      recordar(
+        rows.map((r) => ({
+          id: r.id,
+          inventory_id: r.inventory_id,
+          sku: r.sku,
+          name: r.name,
+          brand: null,
+          size: null,
+          category: r.familia_nombre,
+          price_cents: r.price_cents,
+          cost_cents: r.cost_cents,
+          quantity: r.quantity,
+          image_url: r.image_url,
+        })) as SalesProduct[],
+      ),
+    [recordar],
+  );
+  const veh = useBusquedaVehiculo({ alCargar: alCargarVeh, refrescar: products });
+  const { vehiculo, visibles: piezasVisibles, cargando: cargandoVeh, textoFamilia } = veh;
 
   // A vehicle row is a product row: the cart, the sheet and the card all read
   // the same shape they already know.
@@ -621,71 +579,6 @@ export function SalesScreen({
   };
   const comoTarjeta = (filas: SalesProduct[]): SalesProduct =>
     filas.length === 1 ? filas[0] : { ...filas[0], quantity: filas.reduce((n, f) => n + f.quantity, 0) };
-
-  // Filter counts are parts, not stock rows: "Cremallera 2" means two parts.
-  const piezasUnicas = useMemo(() => {
-    const vistos = new Set<string>();
-    return piezas.filter((p) => {
-      const k = p.sku.trim().toUpperCase();
-      return !vistos.has(k) && (vistos.add(k), true);
-    });
-  }, [piezas]);
-
-  // Two levels, the way the counter asks: the system first ("dame suspensión"),
-  // its families inside it ("horquillas, amortiguadores").
-  const sistemas = useMemo(() => {
-    const cuenta = new Map<string, { id: string; nombre: string; n: number }>();
-    for (const p of piezasUnicas) {
-      const id = p.sistema ?? SIN_SISTEMA;
-      const prev = cuenta.get(id);
-      cuenta.set(id, { id, nombre: p.sistema_nombre ?? "Sin sistema", n: (prev?.n ?? 0) + 1 });
-    }
-    return [...cuenta.values()].sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, "es"));
-  }, [piezasUnicas]);
-
-  const familias = useMemo(() => {
-    const cuenta = new Map<string, { id: string; nombre: string; n: number }>();
-    for (const p of piezasUnicas) {
-      if (!p.familia) continue;
-      if (sistema && (p.sistema ?? SIN_SISTEMA) !== sistema) continue;
-      const prev = cuenta.get(p.familia);
-      cuenta.set(p.familia, {
-        id: p.familia,
-        nombre: p.familia_nombre ?? p.familia,
-        n: (prev?.n ?? 0) + 1,
-      });
-    }
-    return [...cuenta.values()].sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, "es"));
-  }, [piezasUnicas, sistema]);
-
-  // The part's brand (GROB, YOKOMITSU), counted inside the system and family
-  // already chosen; offered only when there is a choice to make.
-  const marcasPieza = useMemo(() => {
-    const cuenta = new Map<string, number>();
-    for (const p of piezasUnicas) {
-      if (!p.brand) continue;
-      if (sistema && (p.sistema ?? SIN_SISTEMA) !== sistema) continue;
-      if (familia && p.familia !== familia) continue;
-      cuenta.set(p.brand, (cuenta.get(p.brand) ?? 0) + 1);
-    }
-    return [...cuenta].map(([nombre, n]) => ({ nombre, n })).sort((a, b) => b.n - a.n);
-  }, [piezasUnicas, sistema, familia]);
-
-  const piezasVisibles = useMemo(
-    () =>
-      piezas.filter(
-        (p) =>
-          (!sistema || (p.sistema ?? SIN_SISTEMA) === sistema) &&
-          (!familia || p.familia === familia) &&
-          (!marcaPieza || p.brand === marcaPieza),
-      ),
-    [piezas, sistema, familia, marcaPieza],
-  );
-  const textoFamilia = familia
-    ? (familias.find((f) => f.id === familia)?.nombre ?? "esa pieza")
-    : sistema
-      ? (sistemas.find((x) => x.id === sistema)?.nombre ?? "esa pieza")
-      : "esa pieza";
 
   const buscarCompat = useCallback(
     async (modelo: string) => {
@@ -1206,27 +1099,7 @@ export function SalesScreen({
         <div>
           {porVehiculo && (
             <div className="mb-3 flex items-center gap-2.5">
-            <div className="inline-flex rounded-xl bg-muted p-1 text-sm">
-              {(
-                [
-                  ["vehiculo", "Por vehículo"],
-                  ["texto", "Por código o nombre"],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setModo(k)}
-                  className={cn(
-                    "inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg px-4 font-medium",
-                    modo === k ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  {k === "vehiculo" ? <Car className="h-4 w-4" /> : <Search className="h-4 w-4" />}
-                  {label}
-                </button>
-              ))}
-            </div>
+            <ModoBusqueda modo={modo} onModo={setModo} />
             {/* By car there's no text box: the picker asks for the model, and a code is
                 looked up in "Por código o nombre". The label scanner stays. */}
             {modo === "vehiculo" && (
@@ -1292,99 +1165,10 @@ export function SalesScreen({
           )}
 
           {modo === "vehiculo" ? (
-            !vehiculo ? (
-              <div className="mt-4">
-                <VehiculoPicker onElegir={(v) => { setVehiculo(v); setFamilia(null); setSistema(null); setMarcaPieza(null); guardarReciente(v); }} />
-              </div>
-            ) : (
-              <div className="mt-3 space-y-3">
-                {/* El carro se queda a la vista toda la venta: es la pregunta
-                    que el mostrador acaba de hacer. */}
-                <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-brand/40 bg-brand-soft/40 p-3">
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand text-brand-foreground">
-                    <Car className="h-5 w-5" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-semibold">{nombreVehiculo(vehiculo)}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {cargandoVeh
-                        ? "Buscando…"
-                        : `${piezas.length} ${piezas.length === 1 ? "pieza" : "piezas"} · ${piezas.filter((x) => x.quantity > 0).length} en piso`}
-                    </p>
-                  </div>
-                  <div className="flex-1" />
-                  <Button variant="secondary" className="h-10" onClick={() => { setVehiculo(null); setFamilia(null); setSistema(null); setMarcaPieza(null); }}>
-                    Cambiar carro
-                  </Button>
-                  <button
-                    type="button"
-                    onClick={() => setSoloStock((v) => !v)}
-                    aria-pressed={soloStock}
-                    className={cn(
-                      "inline-flex h-10 cursor-pointer items-center gap-2 rounded-full border px-4 text-sm",
-                      soloStock
-                        ? "border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
-                        : "border-border bg-background",
-                    )}
-                  >
-                    Solo con existencia
-                  </button>
-                </div>
-
-                {sistemas.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                      <Chip active={sistema === null} onClick={() => { setSistema(null); setFamilia(null); }}>
-                        Todo el carro <span className="tabular-nums opacity-60">{piezas.length}</span>
-                      </Chip>
-                      {sistemas.map((x) => (
-                        <Chip
-                          key={x.id}
-                          active={sistema === x.id}
-                          onClick={() => {
-                            setSistema(sistema === x.id ? null : x.id);
-                            setFamilia(null);
-                          }}
-                        >
-                          {x.nombre} <span className="tabular-nums opacity-60">{x.n}</span>
-                        </Chip>
-                      ))}
-                    </div>
-                    {familias.length > 1 && (
-                      <div className="flex gap-2 overflow-x-auto pb-1 pl-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        <span className="flex items-center pr-1 text-xs text-muted-foreground">
-                          {sistema ? sistemas.find((x) => x.id === sistema)?.nombre : "Pieza"}:
-                        </span>
-                        <Chip active={familia === null} onClick={() => setFamilia(null)}>
-                          Todas
-                        </Chip>
-                        {familias.map((f) => (
-                          <Chip key={f.id} active={familia === f.id} onClick={() => setFamilia(familia === f.id ? null : f.id)}>
-                            {f.nombre} <span className="tabular-nums opacity-60">{f.n}</span>
-                          </Chip>
-                        ))}
-                      </div>
-                    )}
-                    {(marcasPieza.length > 1 || marcaPieza) && (
-                      <div className="flex gap-2 overflow-x-auto pb-1 pl-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        <span className="flex items-center pr-1 text-xs text-muted-foreground">Marca:</span>
-                        <Chip active={marcaPieza === null} onClick={() => setMarcaPieza(null)}>
-                          Todas
-                        </Chip>
-                        {marcasPieza.map((m) => (
-                          <Chip
-                            key={m.nombre}
-                            active={marcaPieza === m.nombre}
-                            onClick={() => setMarcaPieza(marcaPieza === m.nombre ? null : m.nombre)}
-                          >
-                            {m.nombre} <span className="tabular-nums opacity-60">{m.n}</span>
-                          </Chip>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-
+            <>
+              <PanelVehiculo b={veh} />
+              {vehiculo && (
+              <div className="mt-3">
                 {piezasVisibles.length === 0 ? (
                   <div className="rounded-2xl border border-border bg-background p-5 sm:p-6">
                     <div className="flex items-start gap-4">
@@ -1430,7 +1214,8 @@ export function SalesScreen({
                   </div>
                 )}
               </div>
-            )
+              )}
+            </>
           ) : results.length === 0 ? (
             <div className="mt-3 space-y-4">
               {buscando ? (

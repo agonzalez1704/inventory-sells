@@ -21,6 +21,8 @@ import { Motion } from "@/components/ui/motion";
 import { ProductoSheet } from "@/modules/sales/ProductoSheet";
 import { useLongPress } from "@/modules/sales/useLongPress";
 import { crearCotizacion, editarCotizacion } from "./actions";
+import { ModoBusqueda, PanelVehiculo, useBusquedaVehiculo } from "@/modules/vehiculos/BusquedaVehiculo";
+import type { PiezaVehiculo } from "@/modules/vehiculos/actions";
 
 const GRID_LIMIT = 24;
 
@@ -66,6 +68,23 @@ function TarjetaProducto({
   );
 }
 
+// A car's part as the card and the cart read it.
+function comoProducto(p: PiezaVehiculo): SalesProduct {
+  return {
+    id: p.id,
+    inventory_id: p.inventory_id,
+    sku: p.sku,
+    name: p.name,
+    brand: p.brand,
+    size: null,
+    category: p.familia_nombre,
+    price_cents: p.price_cents,
+    cost_cents: p.cost_cents,
+    quantity: p.quantity,
+    image_url: p.image_url,
+  } as SalesProduct;
+}
+
 function Thumb({ src, alt }: { src?: string | null; alt: string }) {
   if (src)
     // eslint-disable-next-line @next/next/no-img-element
@@ -85,6 +104,7 @@ export function CotizacionBuilder({
   initial,
   vendedores = [],
   puedeAsignar = false,
+  porVehiculo = false,
 }: {
   /** First page of the catalog, shown before any search. */
   products: SalesProduct[];
@@ -103,6 +123,8 @@ export function CotizacionBuilder({
   initial?: CotizacionInicial;
   vendedores?: { id: string; nombre: string }[];
   puedeAsignar?: boolean;
+  /** Offer "Por vehículo" next to the text search, as the POS does. */
+  porVehiculo?: boolean;
 }) {
   const router = useRouter();
   const mostrador = useMemo(() => customers.find((c) => c.is_system) ?? customers[0], [customers]);
@@ -120,6 +142,28 @@ export function CotizacionBuilder({
     });
   }, []);
   const byId = conocidos;
+
+  // Search by car, same as the POS: the customer asking for a quote names
+  // their car before they name a part.
+  const [modo, setModo] = useState<"texto" | "vehiculo">("texto");
+  const alCargarVeh = useCallback(
+    (rows: PiezaVehiculo[]) => recordar(rows.map(comoProducto)),
+    [recordar],
+  );
+  const veh = useBusquedaVehiculo({ alCargar: alCargarVeh });
+  // One part, one card: the same number in two almacenes is one piece. The
+  // card adds the row with stock, and shows the stock of all of them.
+  const piezasVeh = useMemo(() => {
+    const porSku = new Map<string, SalesProduct[]>();
+    for (const p of veh.visibles) {
+      const k = p.sku.trim().toUpperCase();
+      porSku.set(k, [...(porSku.get(k) ?? []), comoProducto(p)]);
+    }
+    return [...porSku.values()].map((filas) => ({
+      ...(filas.find((f) => f.quantity > 0) ?? filas[0]),
+      quantity: filas.reduce((n, f) => n + f.quantity, 0),
+    }));
+  }, [veh.visibles]);
 
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<Record<string, number>>(
@@ -236,62 +280,87 @@ export function CotizacionBuilder({
     </>
   );
 
+  function tarjeta(p: SalesProduct) {
+    const inCart = cart[p.id] ?? 0;
+    return (
+      <TarjetaProducto
+        key={p.id}
+        onAdd={() => add(p.id)}
+        onVerDetalle={() => setDetalle(p)}
+      >
+        {inCart > 0 && (
+          <span className="absolute right-4 top-4 z-10 flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white shadow-sm">
+            {inCart}
+          </span>
+        )}
+        <div className="relative mb-2 aspect-square overflow-hidden rounded-xl bg-background">
+          <Thumb src={p.image_url} alt={p.name} />
+          <span className="absolute bottom-1.5 right-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform group-hover:scale-110">
+            <Plus className="h-4 w-4" />
+          </span>
+        </div>
+        {/* The part number, first and unmissable. Searching "SHN07"
+            returns the 721 and the 712 of the same family, and the
+            code is the only thing that tells them apart — the names
+            differ by a word buried mid-string. */}
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          {p.sku}
+        </p>
+        <p className="line-clamp-2 min-h-9 text-sm font-medium leading-tight">{p.name}</p>
+        <div className="mt-1 flex items-center justify-between gap-1">
+          <span className="font-mono text-sm font-semibold tabular-nums text-accent">
+            {formatMXN(p.price_cents)}
+          </span>
+          <span className="shrink-0 text-[11px] text-muted-foreground">{p.quantity} disp.</span>
+        </div>
+      </TarjetaProducto>
+    );
+  }
+
   return (
     <Motion>
     <div className="gap-5 pb-32 lg:grid lg:grid-cols-5 lg:pb-0">
       {/* Product picker */}
       <div className="lg:col-span-3">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar producto para cotizar…"
-            className="h-12 rounded-xl pl-10 text-base"
-          />
-        </div>
-
-        {results.length === 0 ? (
-          <p className="px-1 py-6 text-center text-sm text-muted-foreground">Sin resultados.</p>
-        ) : (
-          <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {results.map((p) => {
-              const inCart = cart[p.id] ?? 0;
-              return (
-                <TarjetaProducto
-                  key={p.id}
-                  onAdd={() => add(p.id)}
-                  onVerDetalle={() => setDetalle(p)}
-                >
-                  {inCart > 0 && (
-                    <span className="absolute right-4 top-4 z-10 flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white shadow-sm">
-                      {inCart}
-                    </span>
-                  )}
-                  <div className="relative mb-2 aspect-square overflow-hidden rounded-xl bg-background">
-                    <Thumb src={p.image_url} alt={p.name} />
-                    <span className="absolute bottom-1.5 right-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition-transform group-hover:scale-110">
-                      <Plus className="h-4 w-4" />
-                    </span>
-                  </div>
-                  {/* The part number, first and unmissable. Searching "SHN07"
-                      returns the 721 and the 712 of the same family, and the
-                      code is the only thing that tells them apart — the names
-                      differ by a word buried mid-string. */}
-                  <p className="font-mono text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {p.sku}
-                  </p>
-                  <p className="line-clamp-2 min-h-9 text-sm font-medium leading-tight">{p.name}</p>
-                  <div className="mt-1 flex items-center justify-between gap-1">
-                    <span className="font-mono text-sm font-semibold tabular-nums text-accent">
-                      {formatMXN(p.price_cents)}
-                    </span>
-                    <span className="shrink-0 text-[11px] text-muted-foreground">{p.quantity} disp.</span>
-                  </div>
-                </TarjetaProducto>
-              );
-            })}
+        {porVehiculo && (
+          <div className="mb-3">
+            <ModoBusqueda modo={modo} onModo={setModo} />
           </div>
+        )}
+        {modo === "vehiculo" ? (
+          <>
+            <PanelVehiculo b={veh} />
+            {veh.vehiculo &&
+              (piezasVeh.length === 0 ? (
+                <p className="px-1 py-6 text-center text-sm text-muted-foreground">
+                  {veh.cargando ? "Buscando…" : `No tenemos ${veh.textoFamilia} para ese ${veh.vehiculo.modelo}.`}
+                </p>
+              ) : (
+                <div className={cn("mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3", veh.cargando && "opacity-60")}>
+                  {piezasVeh.map(tarjeta)}
+                </div>
+              ))}
+          </>
+        ) : (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar producto para cotizar…"
+                className="h-12 rounded-xl pl-10 text-base"
+              />
+            </div>
+
+            {results.length === 0 ? (
+              <p className="px-1 py-6 text-center text-sm text-muted-foreground">Sin resultados.</p>
+            ) : (
+              <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {results.map(tarjeta)}
+              </div>
+            )}
+          </>
         )}
       </div>
 
