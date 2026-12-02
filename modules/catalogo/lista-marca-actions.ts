@@ -110,6 +110,8 @@ export type ResultadoFila = {
   opciones: OpcionFila[];
   /** Price today in each inventory that already has it. */
   hoy: { inventario: string; precio: number }[];
+  /** The SKU is already another brand's part: not ours to reprice. */
+  deOtra: string | null;
 };
 
 /** Which part each row is, without writing anything. */
@@ -130,11 +132,15 @@ export async function resolverLista(
     const her = await herencias(clas.flatMap((c) => c.opciones.map((o) => o.grupo)));
 
     const hoy = new Map<string, ResultadoFila["hoy"]>();
+    const deOtra = new Map<string, string>();
     for (const parte of trozos(filas.map((f) => f.sku), 150)) {
-      const ps = await todas<{ sku: string; inventory_id: string; price_cents: number }>((a, b) =>
-        DB.from("products").select("sku, inventory_id, price_cents").in("sku", parte).order("id").range(a, b),
+      const ps = await todas<{ sku: string; brand: string | null; inventory_id: string; price_cents: number }>((a, b) =>
+        DB.from("products").select("sku, brand, inventory_id, price_cents").in("sku", parte).order("id").range(a, b),
       );
-      for (const p of ps) hoy.set(p.sku, [...(hoy.get(p.sku) ?? []), { inventario: p.inventory_id, precio: p.price_cents }]);
+      for (const p of ps) {
+        hoy.set(p.sku, [...(hoy.get(p.sku) ?? []), { inventario: p.inventory_id, precio: p.price_cents }]);
+        if (p.brand && marcaLimpia(p.brand) !== m) deOtra.set(p.sku, p.brand);
+      }
     }
     return filas.map((f, i) => ({
       sku: f.sku,
@@ -146,6 +152,7 @@ export async function resolverLista(
         return { marca: o.marca, clave: o.clave, pistas: o.pistas, nombre: h?.nombre ?? "", carros: h?.tags.length ?? 0 };
       }),
       hoy: hoy.get(f.sku) ?? [],
+      deOtra: deOtra.get(f.sku) ?? null,
     }));
   });
 }
@@ -179,6 +186,13 @@ export async function cargarLista(marca: string, inventarios: string[], filas: F
     const { data: invs } = await DB.from("inventories").select("id").eq("solo_consulta", false).eq("es_dropship", false);
     const propios = new Set(((invs ?? []) as { id: string }[]).map((i) => i.id));
     if (!inventarios.length || inventarios.some((i) => !propios.has(i))) throw new Error("Elige en qué almacén entra");
+
+    type Existente = { id: string; sku: string; name: string; brand: string | null; inventory_id: string; product_tags: { tag_id: string }[] };
+    const existentes = await todas<Existente>((a, b) =>
+      DB.from("products").select("id, sku, name, brand, inventory_id, product_tags(tag_id)").in("sku", filas.map((f) => f.sku)).order("id").range(a, b),
+    );
+    const ajena = existentes.find((p) => p.brand && marcaLimpia(p.brand) !== m);
+    if (ajena) throw new Error(`${ajena.sku} ya existe con la marca ${ajena.brand}: vuelve a revisar la lista`);
 
     // 1. Links. The group is read again here: the client only names a number.
     const tabla = await nodosDe(filas.flatMap((f) => [compactar(f.sku), compactar(f.ancla?.clave ?? "")]));
@@ -231,10 +245,6 @@ export async function cargarLista(marca: string, inventarios: string[], filas: F
     // 2. Products. A slice cut here is picked up by running it again.
     const her = await herencias([...grupoDe.values()]);
     const hereda = (sku: string) => her.get(grupoDe.get(sku) ?? "");
-    type Existente = { id: string; sku: string; name: string; brand: string | null; inventory_id: string; product_tags: { tag_id: string }[] };
-    const existentes = await todas<Existente>((a, b) =>
-      DB.from("products").select("id, sku, name, brand, inventory_id, product_tags(tag_id)").in("sku", filas.map((f) => f.sku)).order("id").range(a, b),
-    );
     const enInv = new Map(existentes.map((p) => [`${p.inventory_id}|${p.sku}`, p]));
     const conNombre = new Map(existentes.filter((p) => p.name && p.name !== p.sku).map((p) => [p.sku, p.name]));
 

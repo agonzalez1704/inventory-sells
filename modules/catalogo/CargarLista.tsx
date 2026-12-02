@@ -155,8 +155,10 @@ export function CargarLista({ reglas, inventarios }: { reglas: Record<string, Re
     setOcupado("Buscando conversiones…");
     try {
       const r = await resolver(fs);
-      setFilas(fs);
+      const ajenas = new Map(r.flatMap((x) => (x.deOtra ? [[x.sku, x.deOtra] as const] : [])));
+      setFilas(fs.filter((f) => !ajenas.has(f.sku)));
       setAparte([
+        ...[...ajenas].map(([sku, otra]) => ({ sku, motivo: `Esa clave ya existe con la marca ${otra}` })),
         ...repetidas.map((sku) => ({ sku, motivo: "Repetida en la lista: se usó la primera" })),
         ...sinCosto.map((sku) => ({ sku, motivo: "Sin costo" })),
       ]);
@@ -435,7 +437,7 @@ export function CargarLista({ reglas, inventarios }: { reglas: Record<string, Re
                     </div>
                     <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                       {opciones.map((o) => (
-                        <label key={o.i} className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm", sel === o.i ? "border-brand bg-brand-soft" : "border-border hover:bg-muted/40")}>
+                        <label key={o.i} className={cn("flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm", sel === o.i ? "border-brand bg-brand/10" : "border-border hover:bg-muted/40")}>
                           <input
                             type="radio"
                             name={`duda-${f.sku}`}
@@ -496,7 +498,7 @@ export function CargarLista({ reglas, inventarios }: { reglas: Record<string, Re
           {grupos[vista].length > VISIBLES && <p className="text-xs text-muted-foreground">Mostrando {VISIBLES} de {n(grupos[vista].length)}.</p>}
           {aparte.length > 0 && (
             <p className="text-xs text-muted-foreground">
-              {n(aparte.length)} renglones no entran (repetidos o sin costo): {aparte.slice(0, 8).map((p) => p.sku).join(", ")}{aparte.length > 8 && "…"}
+              {n(aparte.length)} renglones no entran (repetidos, sin costo o con la clave de otra marca): {aparte.slice(0, 8).map((p) => p.sku).join(", ")}{aparte.length > 8 && "…"}
             </p>
           )}
 
@@ -588,7 +590,7 @@ function HojaRegla({ hoja, prefijo, onPrefijo, onCambio }: { hoja: Hoja; prefijo
           ) : null,
         )}
       </div>
-      <div className={cn("mt-3 rounded-lg p-3 text-sm", hoja.prefijoDe ? "bg-brand-soft" : "bg-muted/60")}>
+      <div className={cn("mt-3 rounded-lg p-3 text-sm", hoja.prefijoDe ? "bg-brand/10" : "bg-muted/60")}>
         <label className="flex min-h-8 cursor-pointer items-center gap-2 font-medium">
           <input type="checkbox" className="h-4 w-4 shrink-0 accent-brand" checked={hoja.prefijoDe !== null} onChange={(e) => onCambio({ prefijoDe: e.target.checked ? "SYD" : null })} />
           El SKU sin “{p || "prefijo"}” es el número de otra marca
