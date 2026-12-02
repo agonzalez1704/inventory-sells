@@ -50,7 +50,7 @@ export const compactar = (s: string) =>
 const llave = (n: Nodo) => `${n.marca}|${compactar(n.clave)}`;
 
 /** A cell may hold several numbers: "SANG0111 / SANG0121". Excel numbers come as numbers. */
-function claves(celda: unknown): string[] {
+export function claves(celda: unknown): string[] {
   if (celda === null || celda === undefined) return [];
   const s = String(celda);
   return s

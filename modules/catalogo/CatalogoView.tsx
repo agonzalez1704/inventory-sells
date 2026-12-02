@@ -106,6 +106,11 @@ export function CatalogoView({
           <div className="flex flex-wrap items-stretch divide-x divide-border overflow-hidden rounded-lg border border-border bg-background">
             {puedeEditar && <HerramientasCatalogo opciones={opciones} onListo={refrescar} />}
             {puedeEditar && autopartes && <ImportarEquivalencias onListo={refrescar} />}
+            {puedeEditar && puedePrecios && autopartes && (
+              <Link href="/catalogo/lista" className="inline-flex h-9 items-center whitespace-nowrap px-3 text-sm font-medium transition-colors hover:bg-muted">
+                Cargar lista de una marca
+              </Link>
+            )}
             {puedePrecios && (
               <Link href="/catalogo/precios" className="inline-flex h-9 items-center whitespace-nowrap px-3 text-sm font-medium transition-colors hover:bg-muted">
                 Importar precios del SAE
