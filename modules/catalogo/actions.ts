@@ -10,6 +10,7 @@ import { MARCA } from "@/lib/marca";
 import { familiaDeNombre, type Familia } from "@/lib/familias";
 import { inventarioQueRecibe, inventariosSoloConsulta } from "@/modules/inventory/solo-consulta";
 import type { FilaActual } from "./excel-diff";
+import { compactar } from "./equivalencias-excel";
 
 // "Catálogo": the owner works carros, refacción, sistema, marca and
 // conversiones here instead of in his Excel (approved mockup:
@@ -141,7 +142,11 @@ export type PiezaDetalle = {
   carros: Carro[];
   conversiones: { sku: string; name: string; price_cents: number; quantity: number }[];
   numeros: string[];
+  /** Numbers of its group in the equivalencias table that the shop has no
+   *  product for (SYD…): search finds the part by them. */
+  tabla: NumeroTabla[];
 };
+export type NumeroTabla = { id: number; marca: string; clave: string };
 
 async function idsDeSku(sku: string): Promise<string[]> {
   const { data } = await DB.from("products").select("id").eq("sku", sku);
@@ -182,6 +187,7 @@ export async function detallePieza(sku: string): Promise<ActionResult<PiezaDetal
     carros.sort((a, b) => a.marca.localeCompare(b.marca) || a.modelo.localeCompare(b.modelo) || a.desde - b.desde);
     const grupo = filas.find((f) => f.conversion_grupo)?.conversion_grupo ?? null;
     let conversiones: PiezaDetalle["conversiones"] = [];
+    let tabla: NumeroTabla[] = [];
     if (grupo) {
       const { data: otros } = await DB.from("products")
         .select("sku, name, price_cents, quantity")
@@ -190,11 +196,16 @@ export async function detallePieza(sku: string): Promise<ActionResult<PiezaDetal
         .order("quantity", { ascending: false });
       const ya = new Set<string>();
       conversiones = ((otros ?? []) as PiezaDetalle["conversiones"]).filter((o) => !ya.has(o.sku) && ya.add(o.sku));
+      const { data: nodos, error } = await DB.from("equivalencias").select("id, marca, clave").eq("grupo", grupo).order("marca").order("clave");
+      if (error) throw new Error(error.message ?? "No se pudieron leer las equivalencias");
+      // The part's own number and the linked parts are listed above, with their own "quitar".
+      const arriba = new Set([sku, ...conversiones.map((o) => o.sku)].map(compactar));
+      tabla = ((nodos ?? []) as NumeroTabla[]).filter((n) => !arriba.has(compactar(n.clave)));
     }
     return {
       sku: p.sku, name: p.name, descripcion: p.descripcion, familia: p.familia, sistema: p.sistema, brand: p.brand,
       price_cents: p.price_cents, quantity: filas.reduce((s, f) => s + f.quantity, 0),
-      carros, conversiones, numeros: p.numeros_originales ?? [],
+      carros, conversiones, numeros: p.numeros_originales ?? [], tabla,
     };
   });
 }
@@ -512,6 +523,29 @@ export async function desligarConversion(sku: string, otro: string): Promise<Act
     await assertPermiso("inventario_gestionar");
     const { error } = await DB.rpc("equivalencias_desligar", { p_sku: claveSku(sku), p_otro: claveSku(otro) });
     if (error) throw new Error(error.message ?? "No se pudo desligar");
+    updateTag("tienda");
+    return null;
+  });
+}
+
+/** Take a number the shop doesn't stock out of the part's group: searching it
+ *  stops finding the part. Reloading an Excel that still has it brings it back. */
+export async function quitarNumeroTabla(sku: string, id: number): Promise<ActionResult<null>> {
+  return attempt("quitarNumeroTabla", async () => {
+    await assertPermiso("inventario_gestionar");
+    const { data: filas } = await DB.from("products")
+      .select("conversion_grupo")
+      .eq("sku", sku)
+      .not("conversion_grupo", "is", null)
+      .limit(1);
+    const grupo = (filas as { conversion_grupo: string }[] | null)?.[0]?.conversion_grupo;
+    if (!grupo) throw new Error("Esta pieza ya no tiene equivalencias");
+    const { data, error } = await DB.from("equivalencias").delete().eq("id", id).eq("grupo", grupo).select("clave");
+    if (error) throw new Error(error.message ?? "No se pudo quitar");
+    const clave = (data as { clave: string }[] | null)?.[0]?.clave;
+    if (!clave) throw new Error("Ese número ya no está en la tabla. Vuelve a abrir la pieza.");
+    const r = await DB.rpc("equivalencias_refrescar", { p_grupos: [grupo], p_compactas: [compactar(clave)] });
+    if (r.error) throw new Error(r.error.message ?? "No se pudo actualizar la búsqueda");
     updateTag("tienda");
     return null;
   });

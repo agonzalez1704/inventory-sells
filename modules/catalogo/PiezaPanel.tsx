@@ -18,8 +18,10 @@ import {
   detallePieza,
   guardarPieza,
   ligarConversion,
+  quitarNumeroTabla,
   type Carro,
   type FilaCatalogo,
+  type NumeroTabla,
   type OpcionesCatalogo,
   type PiezaDetalle,
 } from "./actions";
@@ -200,7 +202,7 @@ export function PiezaPanel({
                 {autopartes && (
                   <Tab on={tab === "carros"} onClick={() => setTab("carros")}>Carros · {carros.length}</Tab>
                 )}
-                <Tab on={tab === "conv"} onClick={() => setTab("conv")}>Conversiones · {p.conversiones.length}</Tab>
+                <Tab on={tab === "conv"} onClick={() => setTab("conv")}>Conversiones · {p.conversiones.length + p.tabla.length}</Tab>
               </div>
             </DrawerHeader>
 
@@ -227,7 +229,7 @@ export function PiezaPanel({
                   )}
                 </div>
               ) : (
-                <Conversiones p={p} puedeEditar={puedeEditar} numeros={numeros} setNumeros={setNumeros} onCambio={() => cargar(p.sku)} />
+                <Conversiones p={p} puedeEditar={puedeEditar} numeros={numeros} setNumeros={setNumeros} onCambio={() => cargar(p.sku)} onNumeroQuitado={(id) => setP((x) => x && x.sku === p.sku ? { ...x, tabla: x.tabla.filter((n) => n.id !== id) } : x)} />
               )}
             </div>
 
@@ -380,16 +382,19 @@ function Conversiones({
   numeros,
   setNumeros,
   onCambio,
+  onNumeroQuitado,
 }: {
   p: PiezaDetalle;
   puedeEditar: boolean;
   numeros: string[];
   setNumeros: (n: string[]) => void;
   onCambio: () => void;
+  onNumeroQuitado: (id: number) => void;
 }) {
   const [q, setQ] = useState("");
   const [res, setRes] = useState<FilaCatalogo[]>([]);
   const [num, setNum] = useState("");
+  const [quitando, setQuitando] = useState<number | null>(null);
 
   useEffect(() => {
     if (q.trim().length < 2) {
@@ -423,6 +428,19 @@ function Conversiones({
       onCambio();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo quitar");
+    }
+  }
+
+  async function quitarDeTabla(n: NumeroTabla) {
+    setQuitando(n.id);
+    try {
+      unwrap(await quitarNumeroTabla(p.sku, n.id));
+      onNumeroQuitado(n.id);
+      toast.success(`${n.marca} ${n.clave} ya no encuentra esta pieza`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "No se pudo quitar");
+    } finally {
+      setQuitando(null);
     }
   }
 
@@ -474,6 +492,35 @@ function Conversiones({
           </div>
         )}
       </section>
+
+      {p.tabla.length > 0 && (
+        <section>
+          <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Números de tu tabla de equivalencias</h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            No los tienes en inventario, pero al buscarlos sale esta pieza.
+            {puedeEditar && " La × los quita al momento. Corrígelos también en tu Excel: si lo vuelves a cargar con el error, regresan."}
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {p.tabla.map((n) => (
+              <li key={n.id} className={cn("inline-flex h-8 items-center gap-1.5 rounded-full bg-muted pl-3 text-xs", puedeEditar ? "pr-1" : "pr-3")}>
+                <span className="text-muted-foreground">{n.marca}</span>
+                <span className="font-mono font-semibold">{n.clave}</span>
+                {puedeEditar && (
+                  <button
+                    type="button"
+                    aria-label={`Quitar ${n.marca} ${n.clave}`}
+                    disabled={quitando !== null}
+                    onClick={() => quitarDeTabla(n)}
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full hover:bg-background disabled:opacity-50"
+                  >
+                    {quitando === n.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <X className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section>
         <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">Números originales y de otras marcas</h3>
