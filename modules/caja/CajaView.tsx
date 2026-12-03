@@ -122,6 +122,8 @@ export type CajaData = {
   ganancia: number | null; // net sales profit; null for non-admins
   ingresosDetalle: IngresoLinea[]; // every cash-in event; sums to ingresosTotal
   porInventario: InvAgg[];
+  /** Inventories flagged corte_aparte (someone else's merchandise): shown in their own section. */
+  porInventarioAparte: InvAgg[];
   /** Transfer income split by receiving business account (via comprobantes). */
   porCuenta: PorCuenta[];
   porTerminal: PorTerminal[];
@@ -517,6 +519,39 @@ export function CajaView({ data }: { data: CajaData }) {
               </table>
             </div>
           </Bandeja>
+
+          {data.porInventarioAparte.map((inv) => (
+            <Bandeja
+              key={inv.inventoryId}
+              titulo={`Aparte · ${inv.nombre}`}
+              sub="Mercancía ajena: se liquida por separado. No va en el corte por inventario de abajo."
+            >
+              <ul>
+                {inv.movimientos.map((m, i) => (
+                  <li key={i} className="flex items-center gap-3 border-t border-border/70 px-4 py-2.5 text-sm">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{m.producto}</p>
+                      <p className="truncate font-mono text-[11px] uppercase text-muted-foreground">{m.sku}</p>
+                    </div>
+                    <span className="shrink-0 tabular-nums text-muted-foreground">{m.qty} × {formatMXN(m.precioCents)}</span>
+                    <span className="w-24 shrink-0 text-right font-semibold tabular-nums">{formatMXN(m.qty * m.precioCents)}</span>
+                  </li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => setInvSel(inv)}
+                className="flex w-full cursor-pointer items-center justify-between border-t border-amber-300/60 bg-amber-50 px-4 py-2.5 text-sm font-semibold tabular-nums hover:bg-amber-100 dark:border-amber-700/50 dark:bg-amber-950/40 dark:hover:bg-amber-950/70"
+              >
+                <span>{inv.unidades} {inv.unidades === 1 ? "pieza" : "piezas"}</span>
+                <span className="text-right">
+                  {formatMXN(inv.ventaCents)}
+                  {data.isAdmin && <span className="ml-3 text-emerald-700 dark:text-emerald-400">+{formatMXN(inv.gananciaCents)}</span>}
+                  <ChevronRight className="ml-2 inline h-4 w-4 text-muted-foreground" />
+                </span>
+              </button>
+            </Bandeja>
+          ))}
 
           {data.porInventario.length > 0 && (
             <Bandeja titulo="Corte por inventario" sub={`Venta${data.isAdmin ? " y ganancia" : ""} de las ventas del periodo. Sin ingresos extra ni gastos.`}>

@@ -151,16 +151,18 @@ export default async function CajaPage({
   ]);
   const hace90 = rangoUTC(new Date(Date.parse(`${to}T12:00:00Z`) - 90 * 86_400_000).toISOString().slice(0, 10), to).startISO;
   const [{ data: inventoriesData }, { data: catG }, { data: catI }] = await Promise.all([
-    insforge.database.from("inventories").select("id, name"),
+    insforge.database.from("inventories").select("id, name, corte_aparte"),
     insforge.database.from("gastos").select("categoria").not("categoria", "is", null).gte("created_at", hace90).order("created_at", { ascending: false }).limit(200),
     insforge.database.from("ingresos").select("categoria").not("categoria", "is", null).gte("created_at", hace90).order("created_at", { ascending: false }).limit(200),
   ]);
   const unicas = (rows: unknown) => [
     ...new Set(((rows ?? []) as { categoria: string | null }[]).map((r) => r.categoria?.trim()).filter(Boolean) as string[]),
   ].slice(0, 6);
-  const invName = new Map(
-    ((inventoriesData ?? []) as { id: string; name: string }[]).map((i) => [i.id, i.name]),
-  );
+  const invRows = (inventoriesData ?? []) as { id: string; name: string; corte_aparte?: boolean | null }[];
+  const invName = new Map(invRows.map((i) => [i.id, i.name]));
+  // Flagged inventories sell someone else's merchandise: their lines get a
+  // section of their own instead of mixing into the shop's per-inventory list.
+  const invAparte = new Set(invRows.filter((i) => i.corte_aparte).map((i) => i.id));
 
   let directasV = (directas ?? []) as unknown as VentaRow[];
   let fiadosComp2 = (fiadosComp ?? []) as { id: string; sold_by: string | null; settled_at: string }[];
@@ -458,13 +460,15 @@ export default async function CajaPage({
   // profit out of the net figure (it only counted direct sales).
   const ganancia = isAdmin ? gananciaVentas - gananciaDevuelta : null;
   const etiquetado = etiquetadoOut();
-  const porInventario = [...porInvMap.values()]
+  const porInventarioTodos = [...porInvMap.values()]
     .map((a) => ({
       ...a,
       unidades: Math.round(a.unidades),
       movimientos: a.movimientos.sort((x, y) => (x.fecha < y.fecha ? 1 : -1)),
     }))
     .sort((a, b) => b.ventaCents - a.ventaCents);
+  const porInventario = porInventarioTodos.filter((a) => !invAparte.has(a.inventoryId));
+  const porInventarioAparte = porInventarioTodos.filter((a) => invAparte.has(a.inventoryId));
 
   const gastosPorMetodo = cero();
   let gastosTotal = 0;
@@ -774,6 +778,7 @@ export default async function CajaPage({
         ganancia,
         ingresosDetalle,
         porInventario,
+        porInventarioAparte,
         porCuenta,
         porTerminal,
         porDestino,
