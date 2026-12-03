@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Search, Plus, Minus, Package, Trash2, FileText } from "lucide-react";
+import { Loader2, Search, Plus, Minus, Package, Trash2, FileText } from "lucide-react";
 import { formatMXN } from "@/lib/money";
-import { buscarProductos } from "@/modules/inventory/buscar";
+import { buscarProductos, productosPorId } from "@/modules/inventory/buscar";
+import { idDeCodigo } from "@/modules/inventory/qr";
 import { cn } from "@/lib/utils";
 import { foto } from "@/lib/foto";
 import { Card } from "@/components/ui/card";
@@ -20,6 +21,9 @@ import NumberFlow from "@number-flow/react";
 import { Motion } from "@/components/ui/motion";
 import { ProductoSheet } from "@/modules/sales/ProductoSheet";
 import { useLongPress } from "@/modules/sales/useLongPress";
+import { agruparPorSku, siguienteFila } from "@/modules/sales/agrupar";
+import { piezaDeTexto } from "@/modules/sales/enter";
+import type { AlmacenesVenta } from "@/modules/inventory/almacenes-venta";
 import { crearCotizacion, editarCotizacion } from "./actions";
 import { ModoBusqueda, PanelVehiculo, useBusquedaVehiculo } from "@/modules/vehiculos/BusquedaVehiculo";
 import type { PiezaVehiculo } from "@/modules/vehiculos/actions";
@@ -105,6 +109,7 @@ export function CotizacionBuilder({
   vendedores = [],
   puedeAsignar = false,
   porVehiculo = false,
+  almacenes = {},
 }: {
   /** First page of the catalog, shown before any search. */
   products: SalesProduct[];
@@ -125,6 +130,8 @@ export function CotizacionBuilder({
   puedeAsignar?: boolean;
   /** Offer "Por vehículo" next to the text search, as the POS does. */
   porVehiculo?: boolean;
+  /** Which almacén goes first (the counter) and which can sell. */
+  almacenes?: AlmacenesVenta;
 }) {
   const router = useRouter();
   const mostrador = useMemo(() => customers.find((c) => c.is_system) ?? customers[0], [customers]);
@@ -151,19 +158,24 @@ export function CotizacionBuilder({
     [recordar],
   );
   const veh = useBusquedaVehiculo({ alCargar: alCargarVeh });
+  const vendible = useCallback(
+    (p: SalesProduct) => almacenes[p.inventory_id ?? ""]?.vendible ?? true,
+    [almacenes],
+  );
+  const agrupar = useCallback(
+    (ps: SalesProduct[]) => agruparPorSku(ps, vendible, (id) => almacenes[id]?.orden ?? 999),
+    [vendible, almacenes],
+  );
   // One part, one card: the same number in two almacenes is one piece. The
-  // card adds the row with stock, and shows the stock of all of them.
-  const piezasVeh = useMemo(() => {
-    const porSku = new Map<string, SalesProduct[]>();
-    for (const p of veh.visibles) {
-      const k = p.sku.trim().toUpperCase();
-      porSku.set(k, [...(porSku.get(k) ?? []), comoProducto(p)]);
-    }
-    return [...porSku.values()].map((filas) => ({
-      ...(filas.find((f) => f.quantity > 0) ?? filas[0]),
-      quantity: filas.reduce((n, f) => n + f.quantity, 0),
-    }));
-  }, [veh.visibles]);
+  // card adds the counter's row first, and shows the stock of all of them.
+  const piezasVeh = useMemo(
+    () =>
+      agrupar(veh.visibles.map(comoProducto)).map((filas) => ({
+        ...filas[0],
+        quantity: filas.reduce((n, f) => n + f.quantity, 0),
+      })),
+    [veh.visibles, agrupar],
+  );
 
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<Record<string, number>>(
@@ -187,8 +199,10 @@ export function CotizacionBuilder({
   // refaccionaria, too big to hand the browser and re-filter per keystroke.
   const [results, setResults] = useState<SalesProduct[]>(products);
   const [detalle, setDetalle] = useState<SalesProduct | null>(null);
+  const [buscando, setBuscando] = useState(false);
   useEffect(() => {
     let cancelado = false;
+    setBuscando(true);
     const t = setTimeout(async () => {
       try {
         const rows = (await buscarProductos({ query, limit: GRID_LIMIT })) as SalesProduct[];
@@ -197,6 +211,8 @@ export function CotizacionBuilder({
         recordar(rows);
       } catch {
         if (!cancelado) setResults([]);
+      } finally {
+        if (!cancelado) setBuscando(false);
       }
     }, 180);
     return () => {
@@ -214,6 +230,38 @@ export function CotizacionBuilder({
   function add(id: string) {
     setCart((c) => ({ ...c, [id]: (c[id] ?? 0) + 1 }));
   }
+
+  // Enter adds, as in the POS: type a part, Enter, type the next. The same text
+  // while its lookup runs is an impatient second Enter, not a second piece.
+  const agregando = useRef(new Set<string>());
+  async function agregarDeTexto(texto: string) {
+    const t = texto.trim();
+    if (!t || agregando.current.has(t)) return;
+    agregando.current.add(t);
+    try {
+      const id = idDeCodigo(t);
+      let p: SalesProduct | undefined;
+      if (id) {
+        p = ((await productosPorId([id])) as SalesProduct[])[0];
+        if (!p) return void toast.error("Esa etiqueta no es de un producto de esta tienda");
+      } else {
+        const r = await piezaDeTexto(t);
+        if (!r) return void toast.error(`Nada coincide con “${t}”`);
+        if (r.marcas) return void toast.info(`${t} es de varias marcas: ${r.marcas.join(", ")}. Escoge cuál.`);
+        p = siguienteFila(agrupar(r.filas)[0], cart, vendible);
+      }
+      recordar([p]);
+      add(p.id);
+      toast.success(`Agregado · ${p.name}${p.inventory_name ? ` · ${p.inventory_name}` : ""}`, { duration: 1500 });
+      // Only if nobody has typed the next part meanwhile.
+      setQuery((q) => (q.trim() === t ? "" : q));
+    } catch {
+      toast.error("No se pudo buscar. Intenta de nuevo.");
+    } finally {
+      agregando.current.delete(t);
+    }
+  }
+
   function setQty(id: string, qty: number) {
     setCart((c) => {
       if (qty <= 0) {
@@ -348,9 +396,21 @@ export function CotizacionBuilder({
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Buscar producto para cotizar…"
-                className="h-12 rounded-xl pl-10 text-base"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void agregarDeTexto(query);
+                  }
+                }}
+                autoFocus
+                enterKeyHint="go"
+                placeholder="Nombre, SKU o modelo"
+                className="h-12 rounded-xl pl-10 pr-10 text-base sm:pr-28"
               />
+              <span className="pointer-events-none absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-2">
+                {buscando && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+                <span className="hidden rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground sm:inline">Enter agrega</span>
+              </span>
             </div>
 
             {results.length === 0 ? (

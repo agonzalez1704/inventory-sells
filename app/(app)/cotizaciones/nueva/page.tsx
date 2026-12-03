@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { getPermisos, getAsignables } from "@/lib/auth/profile";
 import { CotizacionBuilder } from "@/modules/cotizaciones/CotizacionBuilder";
+import { almacenesVenta } from "@/modules/inventory/almacenes-venta";
 import { hayVehiculos } from "@/modules/vehiculos/actions";
 import type { SalesProduct } from "@/modules/sales/SalesScreen";
 import type { PickerCustomer } from "@/modules/customers/CustomerPicker";
@@ -19,11 +20,11 @@ export default async function NuevaCotizacionPage() {
   const puedeAsignar = perms.has("cotizaciones_reasignar");
 
   const insforge = await createInsForgeServerClient();
-  const [{ data: productData }, { data: customerData }, vendedores, porVehiculo] = await Promise.all([
+  const [{ data: productData }, { data: customerData }, vendedores, porVehiculo, almacenes] = await Promise.all([
     insforge.database
       .from("products")
       // First page only; the builder searches the database from here.
-      .select("id, sku, name, brand, size, category, price_cents, quantity, image_url")
+      .select("id, inventory_id, sku, name, brand, size, category, price_cents, quantity, image_url")
       .eq("is_active", true)
       .order("quantity", { ascending: false })
       .order("name", { ascending: true })
@@ -36,6 +37,7 @@ export default async function NuevaCotizacionPage() {
       .order("nombre", { ascending: true }),
     puedeAsignar ? getAsignables() : Promise.resolve([]),
     hayVehiculos(),
+    almacenesVenta(userId),
   ]);
 
   return (
@@ -56,6 +58,7 @@ export default async function NuevaCotizacionPage() {
         vendedores={vendedores}
         puedeAsignar={puedeAsignar}
         porVehiculo={porVehiculo}
+        almacenes={almacenes}
       />
     </section>
   );

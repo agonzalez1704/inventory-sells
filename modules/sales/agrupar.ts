@@ -21,3 +21,8 @@ export function agruparPorSku<T extends Fila>(
 export function siguienteFila<T extends Fila>(filas: T[], cart: Record<string, number>, vendible: (p: T) => boolean): T {
   return filas.find((f) => vendible(f) && (cart[f.id] ?? 0) < f.quantity) ?? filas[0];
 }
+
+/** Brands that share this part number: more than one is different parts. */
+export function marcasDe(filas: { brand?: string | null }[]): string[] {
+  return [...new Set(filas.map((f) => (f.brand ?? "").trim().toUpperCase()).filter(Boolean))];
+}

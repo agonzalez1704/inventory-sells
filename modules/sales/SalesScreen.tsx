@@ -57,6 +57,7 @@ import type { PiezaFueraResult } from "./pieza-fuera";
 import { ReciboImpreso } from "./ReciboImpreso";
 import { ProductoSheet } from "./ProductoSheet";
 import { agruparPorSku, siguienteFila } from "./agrupar";
+import { piezaDeTexto } from "./enter";
 import { CategoriaSheet } from "./CategoriaSheet";
 import { useLongPress } from "./useLongPress";
 import type { PrecioBase } from "./pos-prefs";
@@ -662,23 +663,37 @@ export function SalesScreen({
 
   // Enter in the search (or a USB scanner, which types the code + Enter): a
   // label link adds that product; anything else adds the exact SKU, or the top
-  // hit. Looked up fresh — a scanner is faster than the debounce.
+  // hit, from the counter's stock first (enter.ts).
+  //
+  // The same text while its lookup runs is an impatient second Enter, not a
+  // second piece.
+  const agregando = useRef(new Set<string>());
   async function agregarDeTexto(texto: string) {
     const t = texto.trim();
-    if (!t) return;
-    const id = idDeCodigo(t);
-    let p: SalesProduct | undefined;
-    if (id) {
-      p = ((await productosPorId([id])) as SalesProduct[])[0];
-      if (!p) return void toast.error("Esa etiqueta no es de un producto de esta tienda");
-    } else {
-      const rows = (await buscarProductos({ query: t, limit: 5 })) as SalesProduct[];
-      p = rows.find((r) => r.sku.toLowerCase() === t.toLowerCase()) ?? rows.find((r) => r.quantity > 0) ?? rows[0];
-      if (!p) return void toast.error(`Nada coincide con “${t}”`);
-    }
-    if (add(p)) {
-      toast.success(`Agregado · ${p.name}`, { duration: 1500 });
-      setQuery("");
+    if (!t || agregando.current.has(t)) return;
+    agregando.current.add(t);
+    try {
+      const id = idDeCodigo(t);
+      let p: SalesProduct | undefined;
+      if (id) {
+        p = ((await productosPorId([id])) as SalesProduct[])[0];
+        if (!p) return void toast.error("Esa etiqueta no es de un producto de esta tienda");
+      } else {
+        const r = await piezaDeTexto(t);
+        if (!r) return void toast.error(`Nada coincide con “${t}”`);
+        if (r.marcas) return void toast.info(`${t} es de varias marcas: ${r.marcas.join(", ")}. Escoge cuál.`);
+        // Counter first; past its stock, the next almacén that can sell it.
+        p = siguiente(agrupar(r.filas)[0]);
+      }
+      if (add(p)) {
+        toast.success(`Agregado · ${p.name}${p.inventory_name ? ` · ${p.inventory_name}` : ""}`, { duration: 1500 });
+        // Only if nobody has typed the next part meanwhile.
+        setQuery((q) => (q.trim() === t ? "" : q));
+      }
+    } catch {
+      toast.error("No se pudo buscar. Intenta de nuevo.");
+    } finally {
+      agregando.current.delete(t);
     }
   }
 
