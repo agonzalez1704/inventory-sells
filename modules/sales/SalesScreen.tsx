@@ -56,7 +56,7 @@ import { PiezaFueraPanel } from "./PiezaFueraPanel";
 import type { PiezaFueraResult } from "./pieza-fuera";
 import { ReciboImpreso } from "./ReciboImpreso";
 import { ProductoSheet } from "./ProductoSheet";
-import { agruparPorSku, siguienteFila } from "./agrupar";
+import { agruparPorSku, almacenesDe, siguienteFila } from "./agrupar";
 import { piezaDeTexto } from "./enter";
 import { CategoriaSheet } from "./CategoriaSheet";
 import { useLongPress } from "./useLongPress";
@@ -568,16 +568,6 @@ export function SalesScreen({
   // The card's +: the first sellable row with room left, so selling past the
   // counter's 17 moves on to Guadalajara's instead of stopping.
   const siguiente = (filas: SalesProduct[]) => siguienteFila(filas, cart, vendible);
-  // The almacenes holding stock, or the card's own when none does.
-  // One almacén: its name. Several: each with its own count, "Mostrador 6 · Guadalajara 100".
-  const almacenDe = (filas: SalesProduct[]) => {
-    const nombre = (f: SalesProduct) =>
-      (f.inventory_name ?? "").toLowerCase().replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
-    const con = filas.filter((f) => f.quantity > 0 && f.inventory_name);
-    if (con.length > 1) return con.map((f) => `${nombre(f)} ${f.quantity}`);
-    const f = con[0] ?? filas[0];
-    return f.inventory_name ? [nombre(f)] : [];
-  };
   const comoTarjeta = (filas: SalesProduct[]): SalesProduct =>
     filas.length === 1 ? filas[0] : { ...filas[0], quantity: filas.reduce((n, f) => n + f.quantity, 0) };
 
@@ -1217,7 +1207,7 @@ export function SalesScreen({
                       <ProductCard
                         key={filas[0].id}
                         p={comoTarjeta(filas)}
-                        almacen={almacenDe(filas)}
+                        almacen={almacenesDe(filas)}
                         inCart={piezasEnCarrito(filas)}
                         onAdd={() => add(siguiente(filas))}
                         onVerDetalle={() => setDetalle({ p: filas[0], filas })}
@@ -1329,7 +1319,7 @@ export function SalesScreen({
                 <ProductCard
                   key={filas[0].id}
                   p={comoTarjeta(filas)}
-                  almacen={almacenDe(filas)}
+                  almacen={almacenesDe(filas)}
                   inCart={piezasEnCarrito(filas)}
                   onAdd={() => add(siguiente(filas))}
                   onVerDetalle={() => setDetalle({ p: filas[0], filas })}

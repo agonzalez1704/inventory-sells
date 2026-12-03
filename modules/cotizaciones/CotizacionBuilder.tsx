@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Loader2, Search, Plus, Minus, Package, Trash2, FileText } from "lucide-react";
+import { Loader2, Search, Plus, Minus, MapPin, Package, Trash2, FileText } from "lucide-react";
 import { formatMXN } from "@/lib/money";
 import { buscarProductos, productosPorId } from "@/modules/inventory/buscar";
 import { idDeCodigo } from "@/modules/inventory/qr";
@@ -21,7 +21,7 @@ import NumberFlow from "@number-flow/react";
 import { Motion } from "@/components/ui/motion";
 import { ProductoSheet } from "@/modules/sales/ProductoSheet";
 import { useLongPress } from "@/modules/sales/useLongPress";
-import { agruparPorSku, siguienteFila } from "@/modules/sales/agrupar";
+import { agruparPorSku, almacenesDe, siguienteFila } from "@/modules/sales/agrupar";
 import { piezaDeTexto } from "@/modules/sales/enter";
 import type { AlmacenesVenta } from "@/modules/inventory/almacenes-venta";
 import { crearCotizacion, editarCotizacion } from "./actions";
@@ -158,24 +158,27 @@ export function CotizacionBuilder({
     [recordar],
   );
   const veh = useBusquedaVehiculo({ alCargar: alCargarVeh });
+  // The first page and the car's parts come without the almacén's name.
+  const almacenDe = useCallback(
+    (p: SalesProduct) => p.inventory_name ?? almacenes[p.inventory_id ?? ""]?.name ?? null,
+    [almacenes],
+  );
   const vendible = useCallback(
     (p: SalesProduct) => almacenes[p.inventory_id ?? ""]?.vendible ?? true,
     [almacenes],
   );
   const agrupar = useCallback(
-    (ps: SalesProduct[]) => agruparPorSku(ps, vendible, (id) => almacenes[id]?.orden ?? 999),
-    [vendible, almacenes],
+    (ps: SalesProduct[]) =>
+      agruparPorSku(
+        ps.map((p) => ({ ...p, inventory_name: almacenDe(p) })),
+        vendible,
+        (id) => almacenes[id]?.orden ?? 999,
+      ),
+    [vendible, almacenes, almacenDe],
   );
   // One part, one card: the same number in two almacenes is one piece. The
   // card adds the counter's row first, and shows the stock of all of them.
-  const piezasVeh = useMemo(
-    () =>
-      agrupar(veh.visibles.map(comoProducto)).map((filas) => ({
-        ...filas[0],
-        quantity: filas.reduce((n, f) => n + f.quantity, 0),
-      })),
-    [veh.visibles, agrupar],
-  );
+  const piezasVeh = useMemo(() => agrupar(veh.visibles.map(comoProducto)), [veh.visibles, agrupar]);
 
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<Record<string, number>>(
@@ -198,7 +201,7 @@ export function CotizacionBuilder({
   // Searching happens in the database: the catalog is 21k products at the
   // refaccionaria, too big to hand the browser and re-filter per keystroke.
   const [results, setResults] = useState<SalesProduct[]>(products);
-  const [detalle, setDetalle] = useState<SalesProduct | null>(null);
+  const [detalle, setDetalle] = useState<SalesProduct[] | null>(null);
   const [buscando, setBuscando] = useState(false);
   useEffect(() => {
     let cancelado = false;
@@ -328,13 +331,16 @@ export function CotizacionBuilder({
     </>
   );
 
-  function tarjeta(p: SalesProduct) {
-    const inCart = cart[p.id] ?? 0;
+  function tarjeta(filas: SalesProduct[]) {
+    const p = filas[0];
+    const inCart = filas.reduce((n, f) => n + (cart[f.id] ?? 0), 0);
+    const disponibles = filas.reduce((n, f) => n + f.quantity, 0);
+    const lugares = almacenesDe(filas);
     return (
       <TarjetaProducto
         key={p.id}
-        onAdd={() => add(p.id)}
-        onVerDetalle={() => setDetalle(p)}
+        onAdd={() => add(siguienteFila(filas, cart, vendible).id)}
+        onVerDetalle={() => setDetalle(filas)}
       >
         {inCart > 0 && (
           <span className="absolute right-4 top-4 z-10 flex h-6 min-w-6 items-center justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-white shadow-sm">
@@ -355,11 +361,21 @@ export function CotizacionBuilder({
           {p.sku}
         </p>
         <p className="line-clamp-2 min-h-9 text-sm font-medium leading-tight">{p.name}</p>
-        <div className="mt-1 flex items-center justify-between gap-1">
+        {lugares.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            <MapPin className="h-3 w-3 shrink-0 text-muted-foreground" />
+            {lugares.map((a) => (
+              <span key={a} className="rounded-sm bg-muted px-1 py-px text-[10px] leading-tight font-medium">
+                {a}
+              </span>
+            ))}
+          </div>
+        )}
+        <div className="mt-auto flex items-center justify-between gap-1 pt-1.5">
           <span className="font-mono text-sm font-semibold tabular-nums text-accent">
             {formatMXN(p.price_cents)}
           </span>
-          <span className="shrink-0 text-[11px] text-muted-foreground">{p.quantity} disp.</span>
+          <span className="shrink-0 text-[11px] text-muted-foreground">{disponibles} disp.</span>
         </div>
       </TarjetaProducto>
     );
@@ -417,7 +433,7 @@ export function CotizacionBuilder({
               <p className="px-1 py-6 text-center text-sm text-muted-foreground">Sin resultados.</p>
             ) : (
               <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {results.map(tarjeta)}
+                {agrupar(results).map(tarjeta)}
               </div>
             )}
           </>
@@ -476,6 +492,7 @@ export function CotizacionBuilder({
                           <p className="truncate text-sm font-medium">{l.product.name}</p>
                           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                             {formatMXN(l.product.price_cents)} c/u
+                            {almacenDe(l.product) && ` · ${almacenDe(l.product)}`}
                           </p>
                         </div>
                         <m.button
@@ -572,7 +589,8 @@ export function CotizacionBuilder({
       <BarraInferior className="flex gap-2">{actionButtons}</BarraInferior>
 
       <ProductoSheet
-        p={detalle}
+        p={detalle?.[0] ?? null}
+        filas={detalle ?? []}
         verCostos={verCostos}
         onClose={() => setDetalle(null)}
         onAgregar={(prod) => add(prod.id)}
