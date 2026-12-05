@@ -490,6 +490,7 @@ export function CotizacionBuilder({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">{l.product.name}</p>
+                          {l.product.sku && <p className="truncate font-mono text-xs font-semibold text-foreground/80">{l.product.sku}</p>}
                           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                             {formatMXN(l.product.price_cents)} c/u
                             {almacenDe(l.product) && ` · ${almacenDe(l.product)}`}

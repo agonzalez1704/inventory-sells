@@ -907,6 +907,7 @@ export function SalesScreen({
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-semibold">{l.product.name}</p>
+                    {l.product.sku && <p className="truncate font-mono text-[11px] font-semibold text-foreground/80">{l.product.sku}</p>}
                     <p className="truncate text-[11px] text-muted-foreground">
                       {formatMXN(l.product.price_cents).replace(".00", "")} c/u
                       {l.product.inventory_name && ` · ${l.product.inventory_name}`}
