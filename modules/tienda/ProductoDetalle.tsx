@@ -107,7 +107,7 @@ function Conversiones({
 }) {
   return (
     <section className="mt-8 max-w-prose lg:max-w-none">
-      <h2 className="text-base font-semibold tracking-tight text-foreground">Conversiones</h2>
+      <h2 className="text-base font-semibold tracking-tight text-foreground">{MARCA.id === "ruli" ? "Cruces entre marcas" : "Conversiones"}</h2>
       <p className="mt-0.5 text-sm text-muted-foreground">
         {MARCA.id === "ruli"
           ? "La misma pieza en otras marcas. Agrégala aquí o ábrela para verla."

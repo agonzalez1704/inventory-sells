@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { ComboSelect } from "@/components/ui/combo-select";
 import { useIsMobile } from "@/components/use-is-mobile";
 import { cn } from "@/lib/utils";
+import { MARCA } from "@/lib/marca";
 import { unwrap } from "@/lib/errors";
 import { formatMXN } from "@/lib/money";
 import { quisoDecir } from "@/lib/search";
@@ -202,7 +203,7 @@ export function PiezaPanel({
                 {autopartes && (
                   <Tab on={tab === "carros"} onClick={() => setTab("carros")}>Carros · {carros.length}</Tab>
                 )}
-                <Tab on={tab === "conv"} onClick={() => setTab("conv")}>Conversiones · {p.conversiones.length + p.tabla.length}</Tab>
+                <Tab on={tab === "conv"} onClick={() => setTab("conv")}>{MARCA.id === "ruli" ? "Cruces entre marcas" : "Conversiones"} · {p.conversiones.length + p.tabla.length}</Tab>
               </div>
             </DrawerHeader>
 

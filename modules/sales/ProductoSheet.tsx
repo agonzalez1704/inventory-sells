@@ -347,7 +347,7 @@ export function ProductoSheet({
 
       {!cargando && (conversiones.length > 0 || numeros.length > 0) && (
         <div className="mt-4 rounded-xl border border-indigo-200 bg-indigo-50 p-3 dark:border-indigo-900 dark:bg-indigo-950/30">
-          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-800 dark:text-indigo-300">Conversiones</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-800 dark:text-indigo-300">{MARCA.id === "ruli" ? "Cruces entre marcas" : "Conversiones"}</p>
           {convGrupos.length > 0 ? (
             <ul className="mt-2 space-y-2">
               {convGrupos.map((g) => (
