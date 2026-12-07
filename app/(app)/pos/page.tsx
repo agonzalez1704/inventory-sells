@@ -10,10 +10,12 @@ import { inventariosSoloConsulta } from "@/modules/inventory/solo-consulta";
 import { getTiendaInfo } from "@/modules/config/lib";
 import { encabezadoTicket, terminosGarantia } from "@/lib/tienda-info";
 import { hayVehiculos } from "@/modules/vehiculos/actions";
+import { cargarReglas } from "@/modules/precios/actions";
 
 
 // The register: search products, build the cart, cobrar. The sales history lives
-// in its own tab (/ventas) so this screen stays focused on ringing up a sale.
+// in its own tab (/ventas) so this screen stays focused on ringing up a sale.import { cargarReglas } from "@/modules/precios/actions";
+
 export default async function PosPage() {
   const userId = await requirePagePermiso("pos_vender");
   const perms = await getPermisos(userId);
@@ -42,14 +44,14 @@ export default async function PosPage() {
       insforge.database.from("inventories").select("id, name, sucursales(nombre)").order("created_at", { ascending: true }),
       insforge.database
         .from("customers")
-        .select("id, numero, nombre, telefono, is_system, descuento_pct")
+        .select("id, numero, nombre, telefono, is_system, descuento_pct, tipo")
         .eq("is_active", true)
         .order("is_system", { ascending: false })
         .order("nombre", { ascending: true }),
       listarCategorias(),
     ]);
 
-  const [precioBase, exigeCliente, clickDetalle, comprobanteOblig, tienda, conVehiculos, piezaFuera] = await Promise.all([
+  const [precioBase, exigeCliente, clickDetalle, comprobanteOblig, tienda, conVehiculos, piezaFuera, reglas] = await Promise.all([
     getPrecioBasePos(),
     fiadoExigeCliente(),
     posClickAbreDetalle(),
@@ -57,6 +59,7 @@ export default async function PosPage() {
     getTiendaInfo(),
     hayVehiculos(),
     piezaFueraActiva(),
+    cargarReglas(),
   ]);
 
   type Inv = { id: string; name: string; sucursales: { nombre: string } | { nombre: string }[] | null };
@@ -91,6 +94,7 @@ export default async function PosPage() {
     telefono: string;
     is_system: boolean;
     descuento_pct: number | null;
+    tipo: string | null;
   }[];
 
   // Counts travel with them: they decide which get a chip and which sit in
@@ -117,6 +121,7 @@ export default async function PosPage() {
       garantia={terminosGarantia(tienda)}
       encabezado={encabezadoTicket(tienda)}
       porVehiculo={conVehiculos}
+      reglas={reglas}
       inventarios={Object.fromEntries(
         [...invName].map(([id, name], orden) => [id, { name, sucursal: invSucursal.get(id) ?? null, orden }]),
       )}

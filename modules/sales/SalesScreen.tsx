@@ -24,6 +24,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { conDescuento, formatMXN } from "@/lib/money";
+import { NOMBRE_TIPO, SIN_REGLAS, TIPOS_CON_PRECIO, precioCliente, type ReglasPrecio } from "@/modules/precios/reglas";
 import { foto } from "@/lib/foto";
 import { cn } from "@/lib/utils";
 import type { PaymentMethodVenta, Product } from "@/lib/types";
@@ -84,7 +85,7 @@ export type SalesProduct = Pick<
   etiqueta?: string | null;
 };
 
-export type PosCustomer = PickerCustomer & { descuento_pct?: number | null };
+export type PosCustomer = PickerCustomer & { descuento_pct?: number | null; tipo?: string | null };
 
 const GRID_LIMIT = 30;
 const CHIPS = 12;
@@ -319,7 +320,10 @@ export function SalesScreen({
   porVehiculo = false,
   piezaFuera = false,
   inventarios = {},
+  reglas = SIN_REGLAS,
 }: {
+  /** Prices by customer type (Ruli). */
+  reglas?: ReglasPrecio;
   /** First page of the catalog, rendered before any search runs. */
   products: SalesProduct[];
   categorias: CategoriaConteo[];
@@ -592,16 +596,31 @@ export function SalesScreen({
   );
 
   // ---- The sale's numbers.
+  // Same rule as the database: manual > the customer's own % > their type
+  // (pinned price per piece, else the type's %).
   const pctCliente = customer.is_system ? 0 : Number(customer.descuento_pct) || 0;
-  const pct = descManual ?? pctCliente;
-  const origen: "manual" | "cliente" | null = descManual != null ? (descManual > 0 ? "manual" : null) : pctCliente > 0 ? "cliente" : null;
+  const tipo = !customer.is_system && pctCliente === 0 && (TIPOS_CON_PRECIO as readonly string[]).includes(customer.tipo ?? "")
+    ? (customer.tipo as (typeof TIPOS_CON_PRECIO)[number])
+    : null;
+  const pct = descManual ?? (tipo ? (reglas.pct[tipo] ?? 0) : pctCliente);
+  const unit = (productId: string, lista: number) =>
+    descManual != null ? conDescuento(lista, descManual) : precioCliente(lista, productId, customer, reglas);
   const lines = Object.entries(cart)
     .map(([id, qty]) => ({ product: conocidos[id], qty }))
     .filter((l) => l.product);
   const subtotal = lines.reduce((s, l) => s + l.product.price_cents * l.qty, 0);
-  const total = lines.reduce((s, l) => s + conDescuento(l.product.price_cents, pct) * l.qty, 0);
+  const total = lines.reduce((s, l) => s + unit(l.product.id, l.product.price_cents) * l.qty, 0);
   const count = lines.reduce((s, l) => s + l.qty, 0);
-  const etiquetaDesc = origen === "manual" ? `Descuento especial · ${pct}%` : `Descuento del cliente · ${pct}%`;
+  // Whether the customer's own pricing lowers anything (offered as a chip).
+  const autoBaja = pctCliente > 0 || (tipo != null && ((reglas.pct[tipo] ?? 0) > 0 || Object.keys(reglas.fijos).some((k) => k.endsWith(`:${tipo}`))));
+  const origen: "manual" | "cliente" | "tipo" | null =
+    descManual != null ? (descManual > 0 ? "manual" : null) : total < subtotal ? (tipo ? "tipo" : "cliente") : null;
+  const etiquetaDesc =
+    origen === "manual"
+      ? `Descuento especial · ${pct}%`
+      : origen === "tipo"
+        ? `Precio de ${NOMBRE_TIPO[tipo!]}${pct > 0 ? ` · ${pct}%` : ""}`
+        : `Descuento del cliente · ${pct}%`;
 
   function add(p: SalesProduct) {
     if (inventariosConsulta[p.inventory_id ?? ""]) {
@@ -743,7 +762,7 @@ export function SalesScreen({
     // Snapshot now — the cart is cleared before anyone taps "Imprimir".
     const ticketBase = {
       items: lines.map((l) => {
-        const u = conDescuento(l.product.price_cents, pct);
+        const u = unit(l.product.id, l.product.price_cents);
         return { nombre: l.product.name, qty: l.qty, precioUnit: u, total: u * l.qty };
       }),
       total,
@@ -970,7 +989,7 @@ export function SalesScreen({
         ) : (
           <ul className="divide-y divide-border px-4">
             {lines.map((l) => {
-              const u = conDescuento(l.product.price_cents, pct);
+              const u = unit(l.product.id, l.product.price_cents);
               return (
                 <li key={l.product.id} className="flex items-center gap-2.5 py-2.5">
                   <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border">
@@ -1076,12 +1095,12 @@ export function SalesScreen({
             </div>
             {esAdmin && editDesc && (
               <div className="flex flex-wrap gap-1.5 pt-1">
-                {pctCliente > 0 && (
+                {autoBaja && (
                   <Chip active={descManual == null} onClick={() => setDescManual(null)}>
-                    Cliente {pctCliente}%
+                    {tipo ? NOMBRE_TIPO[tipo] : `Cliente ${pctCliente}%`}
                   </Chip>
                 )}
-                <Chip active={descManual === 0 || (descManual == null && pctCliente === 0)} onClick={() => setDescManual(pctCliente > 0 ? 0 : null)}>
+                <Chip active={descManual === 0 || (descManual == null && !autoBaja)} onClick={() => setDescManual(autoBaja ? 0 : null)}>
                   Sin
                 </Chip>
                 {DESCUENTOS.map((d) => (
@@ -1416,7 +1435,7 @@ export function SalesScreen({
           <button type="button" onClick={() => setCarritoOpen(true)} className="min-w-0 cursor-pointer text-left leading-tight">
             <p className="truncate text-[11px] text-muted-foreground">
               {count} {count === 1 ? "pieza" : "piezas"}
-              {origen ? ` · con ${pct}% desc.` : ""}
+              {origen === "tipo" ? ` · precio de ${NOMBRE_TIPO[tipo!].toLowerCase()}` : origen ? ` · con ${pct}% desc.` : ""}
               {mode === "prestamo" ? " · crédito" : ""}
             </p>
             <p className="text-[22px] font-bold tabular-nums">
@@ -1475,7 +1494,7 @@ export function SalesScreen({
           productId: l.product.id,
           nombre: l.product.name,
           qty: l.qty,
-          unit: conDescuento(l.product.price_cents, pct),
+          unit: unit(l.product.id, l.product.price_cents),
         }))}
         clienteInicial={customer.is_system ? "" : `${customer.nombre}${customer.telefono ? ` · ${customer.telefono}` : ""}`}
         onClose={() => setApartarOpen(false)}
@@ -1490,7 +1509,7 @@ export function SalesScreen({
         open={!!pedido}
         verComision={esAdmin}
         pedido={pedido}
-        lineas={pedido ? [{ productId: pedido.productId, nombre: pedido.nombre, qty: 1, unit: conDescuento(pedido.precio_cents, pct) }] : []}
+        lineas={pedido ? [{ productId: pedido.productId, nombre: pedido.nombre, qty: 1, unit: unit(pedido.productId, pedido.precio_cents) }] : []}
         clienteInicial={customer.is_system ? "" : `${customer.nombre}${customer.telefono ? ` · ${customer.telefono}` : ""}`}
         onClose={() => setPedido(null)}
         onListo={() => setPedido(null)}

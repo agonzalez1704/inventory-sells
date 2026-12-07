@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Precio } from "@/modules/tienda/PreciosCliente";
 import { ChevronRight, Smartphone } from "lucide-react";
 import { foto } from "@/lib/foto";
 import { formatPrecio } from "@/lib/money";
@@ -129,7 +130,7 @@ function Conversiones({
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-[15px] font-bold tabular-nums text-foreground">
-                    {c.precio_cents > 0 ? formatPrecio(c.precio_cents) : "A cotizar"}
+                    {c.precio_cents > 0 ? <Precio id={c.id} lista={c.precio_cents} /> : "A cotizar"}
                   </p>
                   <p
                     className={cn(
@@ -168,7 +169,7 @@ function Conversiones({
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="text-sm font-semibold tabular-nums text-foreground">
-                    {c.precio_cents > 0 ? formatPrecio(c.precio_cents) : "A cotizar"}
+                    {c.precio_cents > 0 ? <Precio id={c.id} lista={c.precio_cents} /> : "A cotizar"}
                   </p>
                   <p
                     className={cn(
@@ -227,7 +228,7 @@ function RejaMini({ titulo, items }: { titulo: string; items: RelacionadoProduct
             </div>
             <p className="line-clamp-2 min-h-10 text-sm font-medium leading-tight text-foreground">{r.nombre}</p>
             <span className="mt-1 font-semibold tabular-nums text-foreground">
-              {r.precio_cents > 0 ? formatPrecio(r.precio_cents) : "A cotizar"}
+              {r.precio_cents > 0 ? <Precio id={r.id} lista={r.precio_cents} /> : "A cotizar"}
             </span>
           </Link>
         ))}

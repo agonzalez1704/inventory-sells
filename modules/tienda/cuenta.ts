@@ -2,6 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { insforgeAdmin } from "@/lib/insforge/admin";
+import { cargarReglas } from "@/modules/precios/actions";
+import { precioCliente } from "@/modules/precios/reglas";
 
 // A store customer's session: the cookie carries a random token, the database
 // keeps only its hash and the WhatsApp number it proved. Which customer they
@@ -20,6 +22,7 @@ export type ClienteCuenta = {
   numero: number | null;
   email: string | null;
   descuento_pct: number;
+  tipo: string;
   /** Null when this customer doesn't buy on credit. */
   credito: {
     limite_cents: number | null;
@@ -55,7 +58,7 @@ export async function clientesDeTelefono(telefono: string): Promise<ClienteCuent
 
   const { data } = await insforgeAdmin.database
     .from("customers")
-    .select("id, nombre, numero, email, descuento_pct, forma_pago, credito_dias, is_active, is_system")
+    .select("id, nombre, numero, email, descuento_pct, tipo, forma_pago, credito_dias, is_active, is_system")
     .in("id", ids);
   type Fila = {
     id: string;
@@ -63,6 +66,7 @@ export async function clientesDeTelefono(telefono: string): Promise<ClienteCuent
     numero: number | null;
     email: string | null;
     descuento_pct: number;
+    tipo: string;
     forma_pago: string | null;
     credito_dias: number | null;
     is_active: boolean;
@@ -96,8 +100,29 @@ export async function clientesDeTelefono(telefono: string): Promise<ClienteCuent
         numero: c.numero,
         email: c.email,
         descuento_pct: Number(c.descuento_pct) || 0,
+        tipo: c.tipo,
         credito,
       };
     }),
   );
+}
+
+/** The session's customer with this id, or null when there's no id. Throws
+ *  when the id isn't one of the customers this browser's number belongs to. */
+export async function clienteDeSesion(customerId?: string | null): Promise<ClienteCuenta | null> {
+  if (!customerId) return null;
+  const telefono = await telefonoDeSesion();
+  if (!telefono) throw new Error("Tu sesión venció. Vuelve a entrar con tu WhatsApp.");
+  const c = (await clientesDeTelefono(telefono)).find((x) => x.id === customerId);
+  if (!c) throw new Error("Esa cuenta no es de tu número.");
+  return c;
+}
+
+/** This customer's price for each product, by the owner's rules. */
+export async function preciosDe(
+  c: ClienteCuenta,
+  lineas: { id: string; precio_cents: number }[],
+): Promise<Record<string, number>> {
+  const reglas = await cargarReglas();
+  return Object.fromEntries(lineas.map((l) => [l.id, precioCliente(l.precio_cents, l.id, c, reglas)]));
 }

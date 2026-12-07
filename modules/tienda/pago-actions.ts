@@ -8,7 +8,7 @@ import { insforgeAdmin } from "@/lib/insforge/admin";
 import { createConektaOrder, type ConektaMethod } from "@/lib/conekta";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { validarCarrito, type CartLinea } from "./checkout-actions";
-import { clientesDeTelefono, telefonoDeSesion } from "./cuenta";
+import { clienteDeSesion, preciosDe, type ClienteCuenta } from "./cuenta";
 
 export type DatosCliente = {
   nombre: string;
@@ -69,6 +69,7 @@ async function crearOrden(
   cliente: DatosCliente,
   tipoEntrega: TipoEntrega,
   envio: EnvioElegido | null,
+  cuenta: ClienteCuenta | null = null,
 ): Promise<{
   ordenId: string;
   folio: string;
@@ -77,7 +78,11 @@ async function crearOrden(
 }> {
   const val = await validarCarrito(lineas);
   if (!val.ok) throw new Error(val.error);
-  const { lineas: items, subtotal_cents, piezas_fisicas } = val.data;
+  const { lineas: lista, piezas_fisicas } = val.data;
+  // A logged-in customer buys at their price; the database prices the same way.
+  const precios = cuenta ? await preciosDe(cuenta, lista) : null;
+  const items = precios ? lista.map((l) => ({ ...l, precio_cents: precios[l.id] })) : lista;
+  const subtotal_cents = items.reduce((s, l) => s + l.precio_cents * l.qty, 0);
 
   // No rate is only legitimate when nothing ships from us: pickup, or a cart
   // that is 100% dropship (the supplier's shipping rides in the price). A
@@ -108,6 +113,7 @@ async function crearOrden(
     p_envio_cents: envioCents,
     p_envio_desc: envioDesc,
     p_tipo_entrega: tipoEntrega,
+    ...(cuenta ? { p_customer_id: cuenta.id } : {}),
   });
   if (error) throw new Error(error.message ?? "No se pudo crear la orden");
 
@@ -136,6 +142,7 @@ export async function crearOrdenYPagar(
   metodo: ConektaMethod,
   tipoEntrega: TipoEntrega,
   cardTokenId?: string,
+  customerId?: string,
 ): Promise<ActionResult<ResultadoPago>> {
   return attempt("crearOrdenYPagar", async () => {
     const { ordenId, folio, totalCents, items } = await crearOrden(
@@ -143,6 +150,7 @@ export async function crearOrdenYPagar(
       cliente,
       tipoEntrega,
       envio,
+      await clienteDeSesion(customerId),
     );
     const envioCents = tipoEntrega === "recoger" ? 0 : envio?.totalCents ?? 0;
 
@@ -211,9 +219,12 @@ export async function crearOrdenTransferencia(
   cliente: DatosCliente,
   envio: EnvioElegido | null,
   tipoEntrega: TipoEntrega,
+  customerId?: string,
 ): Promise<ActionResult<ResultadoTransferencia>> {
   return attempt("crearOrdenTransferencia", async () => {
-    const { ordenId, folio, totalCents } = await crearOrden(lineas, cliente, tipoEntrega, envio);
+    const { ordenId, folio, totalCents } = await crearOrden(
+      lineas, cliente, tipoEntrega, envio, await clienteDeSesion(customerId),
+    );
     await insforgeAdmin.database
       .from("ordenes_web")
       .update({ metodo: "transferencia" })
@@ -237,13 +248,11 @@ export async function pagarACredito(
   firma: string,
 ): Promise<ActionResult<ResultadoTransferencia>> {
   return attempt("pagarACredito", async () => {
-    const telefono = await telefonoDeSesion();
-    if (!telefono) throw new Error("Tu sesión venció. Vuelve a entrar con tu WhatsApp.");
-    const cuenta = (await clientesDeTelefono(telefono)).find((c) => c.id === customerId);
+    const cuenta = await clienteDeSesion(customerId);
     if (!cuenta?.credito) throw new Error("Esta cuenta no compra a crédito.");
     if (!firma.startsWith("data:image/png;base64,")) throw new Error("Falta tu firma.");
 
-    const { ordenId, folio } = await crearOrden(lineas, cliente, tipoEntrega, envio);
+    const { ordenId, folio } = await crearOrden(lineas, cliente, tipoEntrega, envio, cuenta);
     const { error } = await insforgeAdmin.database.rpc("credito_orden_web", {
       p_orden_id: ordenId,
       p_customer_id: customerId,

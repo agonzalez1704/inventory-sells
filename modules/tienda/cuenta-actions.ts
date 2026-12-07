@@ -8,8 +8,10 @@ import {
   COOKIE_LOGIN,
   COOKIE_SESION,
   DIAS_SESION,
+  clienteDeSesion,
   clientesDeTelefono,
   hashToken,
+  preciosDe,
   telefonoDeSesion,
   ultimos10,
   type ClienteCuenta,
@@ -118,4 +120,13 @@ export async function salirCuenta(): Promise<void> {
   const token = jar.get(COOKIE_SESION)?.value;
   if (token) await insforgeAdmin.database.from("tienda_sesiones").delete().eq("token_hash", hashToken(token));
   jar.delete(COOKIE_SESION);
+}
+
+/** The logged-in customer's price per product, for the checkout's lines. */
+export async function preciosCliente(
+  customerId: string,
+  lineas: { id: string; precio_cents: number }[],
+): Promise<Record<string, number>> {
+  const c = await clienteDeSesion(customerId).catch(() => null);
+  return c ? preciosDe(c, lineas.slice(0, 300)) : {};
 }

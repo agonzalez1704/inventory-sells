@@ -14,6 +14,7 @@ import {
 import { getTiendaInfo } from "@/modules/config/lib";
 import { TiendaInfoProvider } from "@/modules/tienda/TiendaInfoProvider";
 import { CartProvider } from "@/modules/tienda/CartProvider";
+import { PreciosClienteProvider } from "@/modules/tienda/PreciosCliente";
 import { CartButton } from "@/modules/tienda/CartDrawer";
 import { BuscadorEncabezado } from "@/modules/tienda/BuscadorEncabezado";
 import { MARCA } from "@/lib/marca";
@@ -92,6 +93,7 @@ export default async function TiendaLayout({
 
   return (
     <CartProvider>
+    <PreciosClienteProvider>
     <TiendaInfoProvider valor={tienda}>
     <div
       className={
@@ -238,6 +240,7 @@ export default async function TiendaLayout({
       </PortalesDentro>
     </div>
     </TiendaInfoProvider>
+    </PreciosClienteProvider>
     </CartProvider>
   );
 }

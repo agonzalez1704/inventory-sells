@@ -1,5 +1,6 @@
 "use client";
 
+import { Precio } from "@/modules/tienda/PreciosCliente";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -222,7 +223,7 @@ export function ModeloCompra({
                         )}
                       </span>
                       <span className={cn("shrink-0 text-[17px] font-semibold tabular-nums", !x.disponible && "text-muted-foreground")}>
-                        {x.precio_cents > 0 ? formatPrecio(x.precio_cents) : "A cotizar"}
+                        {x.precio_cents > 0 ? <Precio id={x.id} lista={x.precio_cents} /> : "A cotizar"}
                       </span>
                     </button>
                   );
@@ -232,7 +233,7 @@ export function ModeloCompra({
           ) : (
             <div className="mt-3 flex flex-wrap items-baseline gap-x-3">
               <span className="text-3xl font-semibold tabular-nums text-foreground">
-                {v.precio_cents > 0 ? formatPrecio(v.precio_cents) : "A cotizar"}
+                {v.precio_cents > 0 ? <Precio id={v.id} lista={v.precio_cents} /> : "A cotizar"}
               </span>
               {(() => {
                 const e = estado(v);

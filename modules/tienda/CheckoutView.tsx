@@ -31,7 +31,8 @@ import { validarCarrito, cotizarParaCP, lugarDeCP, type Resumen, type OpcionEnvi
 import { MAX_POR_PRODUCTO } from "./AddToCart";
 import { MARCA } from "@/lib/marca";
 import { pagarACredito } from "./pago-actions";
-import { miCuenta, type Cuenta } from "./cuenta-actions";
+import { miCuenta, preciosCliente, type Cuenta } from "./cuenta-actions";
+import { NOMBRE_TIPO } from "@/modules/precios/reglas";
 import { CuentaActiva, ElegirPago, EntrarCuenta, PagoCredito } from "./CuentaCheckout";
 
 // Customer accounts (login by WhatsApp, buy on credit) exist only in Ruli.
@@ -151,9 +152,26 @@ export function CheckoutView() {
   const hayDropship = lineas.some((l) => l.es_dropship);
   const soloDropship = hayDropship && piezasFisicas === 0;
   const credito = !apartar && !!clienteSel?.credito && usarCredito;
-  // On credit they pay their customer price; the database applies the same rule.
-  const pct = credito ? clienteSel!.descuento_pct : 0;
-  const subtotalCliente = lineas.reduce((s, l) => s + Math.round((l.precio_cents * (100 - pct)) / 100) * l.qty, 0);
+  // A logged-in customer pays their price (type or own %), cash or credit; the
+  // server prices the order the same way. Holding at a branch stays at list.
+  const [precios, setPrecios] = useState<Record<string, number>>({});
+  const clavePrecios = `${clienteSel?.id ?? ""}|${lineas.map((l) => `${l.id}:${l.precio_cents}`).join(",")}`;
+  useEffect(() => {
+    if (!clienteSel || !lineas.length) return setPrecios({});
+    let vivo = true;
+    preciosCliente(clienteSel.id, lineas.map((l) => ({ id: l.id, precio_cents: l.precio_cents })))
+      .then((p) => vivo && setPrecios(p))
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clavePrecios]);
+  const subtotalCliente = lineas.reduce((s, l) => s + (apartar ? l.precio_cents : (precios[l.id] ?? l.precio_cents)) * l.qty, 0);
+  const etiquetaPrecio =
+    clienteSel && !(clienteSel.descuento_pct > 0) && NOMBRE_TIPO[clienteSel.tipo] && clienteSel.tipo !== "publico"
+      ? `Tu precio de ${NOMBRE_TIPO[clienteSel.tipo].toLowerCase()}`
+      : "Tu precio de cliente";
   const descuento = subtotal - subtotalCliente;
   const total = subtotalCliente + (recoger ? 0 : (envio?.totalCents ?? 0));
   const cred = clienteSel?.credito;
@@ -276,7 +294,7 @@ export function CheckoutView() {
       // Direct transfer: no Conekta. Reserve and show the bank data; an admin
       // confirms the deposit.
       if (!esConekta(metodo)) {
-        const r = await crearOrdenTransferencia(piezas, cliente, envioElegido, e.tipo);
+        const r = await crearOrdenTransferencia(piezas, cliente, envioElegido, e.tipo, clienteSel?.id);
         if (!r.ok) {
           setErrPago(r.error);
           return;
@@ -288,7 +306,7 @@ export function CheckoutView() {
 
       // Card data is tokenized in the browser — it never reaches us.
       const token = metodo === "card" ? await tokenizarTarjeta(tarjeta) : undefined;
-      const r = await crearOrdenYPagar(piezas, cliente, envioElegido, metodo, e.tipo, token);
+      const r = await crearOrdenYPagar(piezas, cliente, envioElegido, metodo, e.tipo, token, clienteSel?.id);
       if (!r.ok) {
         setErrPago(r.error);
         return;
@@ -646,7 +664,7 @@ export function CheckoutView() {
             <dl className="mt-3 space-y-2 text-sm">
               <Fila k={`Piezas (${lineas.reduce((s, l) => s + l.qty, 0)})`} v={formatPrecio(subtotal)} />
               {descuento > 0 && (
-                <Fila k="Tu precio de cliente" v={<span className="font-medium text-green-700">−{formatPrecio(descuento)}</span>} />
+                <Fila k={etiquetaPrecio} v={<span className="font-medium text-green-700">−{formatPrecio(descuento)}</span>} />
               )}
               <Fila
                 k={entregaResumen}

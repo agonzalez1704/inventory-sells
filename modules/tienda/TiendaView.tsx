@@ -1,5 +1,6 @@
 "use client";
 
+import { Precio } from "@/modules/tienda/PreciosCliente";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -885,7 +886,7 @@ export function ProductCard({
 
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="font-semibold tabular-nums text-tienda-800 dark:text-tienda-300">
-          {p.precio_cents > 0 ? formatPrecio(p.precio_cents) : "A cotizar"}
+          {p.precio_cents > 0 ? <Precio id={p.id} lista={p.precio_cents} /> : "A cotizar"}
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
           {/* Only where there is nothing to buy: on "A cotizar" a conversation

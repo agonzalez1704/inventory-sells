@@ -27,6 +27,9 @@ import { PiezaFueraToggle } from "@/modules/config/PiezaFueraToggle";
 import { AgenteToggle } from "@/modules/config/AgenteToggle";
 import { hayVehiculos } from "@/modules/vehiculos/actions";
 import { VersionesConfig } from "@/modules/vehiculos/VersionesConfig";
+import { MARCA } from "@/lib/marca";
+import { cargarReglas, piezasConFijo } from "@/modules/precios/actions";
+import { PreciosTipoConfig } from "@/modules/precios/PreciosTipoConfig";
 
 export default async function ConfiguracionPage() {
   const { userId } = await auth();
@@ -76,6 +79,8 @@ export default async function ConfiguracionPage() {
   const [cuentas, terminales] = isAdmin ? await Promise.all([listarCuentasAdmin(), listarTerminales()]) : [[], []];
   // Naming generations only makes sense where the catalog is sold by car.
   const conVehiculos = isAdmin ? await hayVehiculos() : false;
+  // Prices by customer type: Ruli only until Fiable's database gets the tables.
+  const precios = isAdmin && MARCA.id === "ruli" ? await cargarPrecios() : null;
   const aliAuthUrl = aliKey
     ? `https://api-sg.aliexpress.com/oauth/authorize?response_type=code&client_id=${aliKey}&redirect_uri=${encodeURIComponent("https://fiable.vercel.app/api/aliexpress/callback")}&force_auth=true`
     : null;
@@ -96,6 +101,8 @@ export default async function ConfiguracionPage() {
       {isAdmin && <CuentasNegocio cuentas={cuentas} isAdmin={isAdmin} />}
 
       {isAdmin && <TerminalesConfig terminales={terminales} cuentas={cuentas} />}
+
+      {precios && <PreciosTipoConfig {...precios} />}
 
       {conVehiculos && <VersionesConfig />}
 
@@ -222,4 +229,16 @@ export default async function ConfiguracionPage() {
       )}
     </div>
   );
+}
+
+async function cargarPrecios() {
+  const reglas = await cargarReglas();
+  const ids = [...new Set(Object.keys(reglas.fijos).map((k) => k.split(":")[0]))];
+  const [piezas, { data }] = await Promise.all([
+    piezasConFijo(ids),
+    insforgeAdmin.database.from("customers").select("tipo").eq("is_active", true).eq("is_system", false),
+  ]);
+  const clientesPorTipo: Record<string, number> = {};
+  for (const c of (data ?? []) as { tipo: string }[]) clientesPorTipo[c.tipo] = (clientesPorTipo[c.tipo] ?? 0) + 1;
+  return { reglas, piezas, clientesPorTipo };
 }

@@ -1,4 +1,6 @@
 import "server-only";
+import { cargarReglas } from "@/modules/precios/actions";
+import { NOMBRE_TIPO, SIN_REGLAS, precioCliente } from "@/modules/precios/reglas";
 import { generateText, tool, stepCountIs } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 import { z } from "zod";
@@ -226,12 +228,15 @@ export async function responderMensaje(
   const opcionesCliente = cliente?.opciones ?? [];
   let clienteElegido = false;
   if (cliente) {
-    const desc = cliente.descuento_pct > 0 ? ` Tiene ${cliente.descuento_pct}% de descuento de cliente.` : "";
+    const desc =
+      cliente.descuento_pct > 0
+        ? ` Tiene ${cliente.descuento_pct}% de descuento de cliente.`
+        : ` Paga precio de ${NOMBRE_TIPO[cliente.tipo]?.toLowerCase() ?? "lista"}.`;
     system += `\n\n=== Cliente registrado ===
 Este número pertenece a ${cliente.nombre} (cliente ${cliente.tipo}).${desc}
 - Salúdalo por su nombre de forma natural la primera vez que le contestes en la conversación; después ya no lo repitas en cada mensaje.
-- Si los resultados de buscar_producto traen "precio_cliente_mxn", ESE es su precio y es el que le cotizas (puedes decir "con tu descuento de cliente queda en $X"). El precio de lista solo menciónalo si te lo pide.
-- Su cotización (crear_cotizacion) ya sale con su descuento aplicado automáticamente.`;
+- Si los resultados de buscar_producto traen "precio_cliente_mxn", ESE es su precio y es el que le cotizas (puedes decir "con tu precio de cliente queda en $X"). El precio de lista solo menciónalo si te lo pide.
+- Su cotización (crear_cotizacion) ya sale con su precio aplicado automáticamente.`;
     if (opcionesCliente.length > 1) {
       const nombres = opcionesCliente.map((o) => `"${o.nombre}"`).join(" y ");
       system += `\n\n=== Número en varios clientes ===
@@ -499,11 +504,16 @@ Este número no está en el registro de clientes.
               ]),
             );
           }
-          const pct = cliente?.descuento_pct ?? 0;
-          // Registered-customer price, precomputed (same rounding as the quote
-          // RPC) so the model never does money math.
-          const conDescuento = (mxn: number) =>
-            pct > 0 && mxn > 0 ? { precio_cliente_mxn: Math.round(mxn * 100 * (100 - pct) / 100) / 100 } : {};
+          // Registered-customer price (own %, else their type's pinned price or
+          // %), precomputed by the quote RPCs' rule so the model never does
+          // money math.
+          const reglas = cliente ? await cargarReglas() : SIN_REGLAS;
+          const conDescuento = (mxn: number, productId?: string | null) => {
+            if (!cliente || !(mxn > 0)) return {};
+            const lista = Math.round(mxn * 100);
+            const suyo = precioCliente(lista, productId ?? "", cliente, reglas);
+            return suyo < lista ? { precio_cliente_mxn: suyo / 100 } : {};
+          };
           // One result per part: the same SKU in Mostrador and in Guadalajara is
           // one piece in two almacenes, each with its own stock, price and time.
           const porAlmacen = await almacenesDe(rows.map((r) => r.sku));
@@ -527,7 +537,7 @@ Este número no está en el registro de clientes.
                   ? { compatible_con: tagsPorSku.get(r.sku) ?? [] }
                   : { calidad: calidadDe(r.nombre) ?? calidadDe(r.sku) }),
                 precio_mxn: precio,
-                ...conDescuento(precio),
+                ...conDescuento(precio, lider?.product_id),
                 disponible: conStock.length > 0,
                 ...(conStock.length
                   ? {
@@ -537,7 +547,7 @@ Este número no está en el registro de clientes.
                           almacen: a.almacen,
                           existencia: a.existencia,
                           precio_mxn: a.precio_mxn,
-                          ...conDescuento(a.precio_mxn),
+                          ...conDescuento(a.precio_mxn, a.product_id),
                           ...(ops.length ? { opciones_entrega: ops } : { entrega: entregaTexto(a.entrega_dias) }),
                         };
                       }),
