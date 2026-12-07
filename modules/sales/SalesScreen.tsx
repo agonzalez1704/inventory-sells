@@ -34,7 +34,7 @@ import { Input } from "@/components/ui/input";
 import { BarraInferior } from "@/components/ui/barra-inferior";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { useConfirm } from "@/components/ui/use-confirm";
-import { CustomerPicker, type PickerCustomer } from "@/modules/customers/CustomerPicker";
+import { CustomerPicker, type PickerCustomer, type Persona } from "@/modules/customers/CustomerPicker";
 import { ResumenClienteChip } from "@/modules/customers/ResumenClienteChip";
 import { CompatPanel } from "@/modules/compat/CompatPanel";
 import { buscarProductos, productosPorId, type CategoriaConteo } from "@/modules/inventory/buscar";
@@ -62,7 +62,7 @@ import { piezaDeTexto } from "./enter";
 import { CategoriaSheet } from "./CategoriaSheet";
 import { useLongPress } from "./useLongPress";
 import type { PrecioBase } from "./pos-prefs";
-import { registerSale, registerLoan, type PagoSplit } from "./actions";
+import { registerSale, registerLoan, ventaPidio, type PagoSplit } from "./actions";
 import { liberarCreditoHoy, pedirLiberacion } from "@/modules/customers/actions";
 import { solicitarAutorizacion, cancelarAutorizacion } from "@/modules/credito/actions";
 import { unwrap } from "@/lib/errors";
@@ -98,6 +98,7 @@ const DESCUENTOS = [5, 10, 15, 20];
 type Guardado = {
   cart: Record<string, number>;
   customerId: string | null;
+  personaTel?: string | null;
   mode: "venta" | "prestamo";
   note: string;
   descManual: number | null;
@@ -371,6 +372,8 @@ export function SalesScreen({
   /** Accepted request to send with the next submit (used once). */
   const autAceptada = useRef<string | null>(null);
   const [customer, setCustomer] = useState<PosCustomer>(mostrador);
+  // The number inside the customer this sale is made out to (Ruli).
+  const [persona, setPersona] = useState<Persona | null>(null);
   const [note, setNote] = useState("");
   // "Importe": cash guarantee left with a credit note. Pesos as typed.
   const [importe, setImporte] = useState("");
@@ -468,7 +471,10 @@ export function SalesScreen({
         setNote(g.note ?? "");
         if (esAdmin) setDescManual(g.descManual ?? null);
         const c = customers.find((x) => x.id === g.customerId);
-        if (c) setCustomer(c);
+        if (c) {
+          setCustomer(c);
+          setPersona(c.telefonos?.find((t) => t.telefono === g.personaTel) ?? (c.telefonos?.length === 1 ? c.telefonos[0] : null));
+        }
         if (Object.keys(limpio).length) toast("Se recuperó la venta que estaba en curso");
       })
       .catch(() => undefined)
@@ -479,8 +485,8 @@ export function SalesScreen({
   useEffect(() => {
     if (!restaurado) return;
     const vacia = !Object.keys(cart).length;
-    escribir(LS_VENTA, vacia ? null : ({ cart, customerId: customer.id, mode, note, descManual } satisfies Guardado));
-  }, [restaurado, cart, customer.id, mode, note, descManual]);
+    escribir(LS_VENTA, vacia ? null : ({ cart, customerId: customer.id, personaTel: persona?.telefono ?? null, mode, note, descManual } satisfies Guardado));
+  }, [restaurado, cart, customer.id, persona, mode, note, descManual]);
 
   // ---- Search runs in the database, debounced.
   useEffect(() => {
@@ -666,6 +672,7 @@ export function SalesScreen({
   function limpiar() {
     setCart({});
     setCustomer(mostrador);
+    setPersona(null);
     setNote("");
     setImporte("");
     setDescManual(null);
@@ -739,7 +746,10 @@ export function SalesScreen({
   const importeCents = mode === "prestamo" && importe.trim() ? Math.round(Number(importe.replace(",", ".")) * 100) : 0;
   const importeInvalido = importe.trim() !== "" && (!Number.isFinite(importeCents) || importeCents <= 0);
   const importeCorto = importeCents > 0 && importeCents < total;
-  const canSubmit = lines.length > 0 && !faltaCliente && !faltaNota && !importeInvalido && !importeCorto && !pending;
+  // A customer with several numbers: the sale needs to say which one ordered.
+  const variosNumeros = (customer.telefonos?.length ?? 0) > 1;
+  const faltaPersona = variosNumeros && !persona;
+  const canSubmit = lines.length > 0 && !faltaCliente && !faltaPersona && !faltaNota && !importeInvalido && !importeCorto && !pending;
 
   useEffect(() => {
     setSaldo(0);
@@ -770,12 +780,15 @@ export function SalesScreen({
       // Always named, Mostrador included: the ticket is the customer's copy
       // and it should say who it was made out to.
       cliente: customer.nombre,
+      pidio: variosNumeros && persona ? [persona.nombre, persona.telefono].filter(Boolean).join(" · ") : null,
       tipo: (esFiado ? "fiado" : "venta") as TicketData["tipo"],
       descuento: origen ? { subtotal, etiqueta: etiquetaDesc } : null,
       garantia,
       encabezado,
     };
 
+    // One number only: the customer already says who it is.
+    const pidio = variosNumeros && persona ? persona.telefono : null;
     const autorizacionUsada = autAceptada.current;
     autAceptada.current = null;
     startTransition(async () => {
@@ -784,6 +797,10 @@ export function SalesScreen({
           ? unwrap(await registerLoan(items, customer.is_system ? null : customer.id, note, manual, importeCents || null, autorizacionUsada))
           : await registerSale(items, pm, customer.id, pagos, manual);
 
+        if (pidio) {
+          const rp = await ventaPidio(saleId, pidio);
+          if (!rp.ok) toast.error(`Venta ok, pero no se guardó quién pidió: ${rp.error}`);
+        }
         // Transfer proof rides AFTER the sale: its failure downgrades a toast,
         // never the charge.
         if (comprobante && !esFiado) {
@@ -1031,7 +1048,16 @@ export function SalesScreen({
         )}
 
         <div className="space-y-2.5 px-4 pt-1 pb-3">
-          <CustomerPicker customers={customers} value={customer} onChange={(c) => setCustomer(c as PosCustomer)} />
+          <CustomerPicker
+            customers={customers}
+            value={customer}
+            persona={persona}
+            onChange={(c, p) => {
+              setCustomer(c as PosCustomer);
+              setPersona(p ?? null);
+            }}
+          />
+          {faltaPersona && <p className="text-xs text-amber-800 dark:text-amber-300">Este cliente tiene varios números. Toca el cliente y elige quién pide.</p>}
           {!customer.is_system && <ResumenClienteChip customerId={customer.id} puedeLiberar={puedeLiberar} />}
           {mode === "prestamo" && (
             <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">

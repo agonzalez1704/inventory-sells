@@ -15,6 +15,8 @@ export type TicketData = {
   total: number; // cents
   metodoPago?: string | null;
   cliente?: string | null;
+  /** Who inside the customer ordered: "Beto · 477 123 4567". */
+  pidio?: string | null;
   tipo?: "venta" | "fiado";
   /** Catalog total before the discount, and the discount's name — the
    *  customer should see what they saved, not just a smaller number. */
@@ -112,6 +114,7 @@ export function buildTicketHTML(d: TicketData): string {
   <div class="sep"></div>
   <div class="meta"><span>Folio: ${folioCorto(d.folio)}</span><span>${esc(fecha)}</span></div>
   ${d.cliente ? `<div>Cliente: ${esc(d.cliente)}</div>` : ""}
+  ${d.pidio ? `<div>Pidió: ${esc(d.pidio)}</div>` : ""}
   <div class="sep"></div>
   ${filas}
   <div class="sep"></div>

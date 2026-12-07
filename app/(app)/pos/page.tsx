@@ -14,7 +14,7 @@ import { cargarReglas } from "@/modules/precios/actions";
 
 
 // The register: search products, build the cart, cobrar. The sales history lives
-// in its own tab (/ventas) so this screen stays focused on ringing up a sale.import { cargarReglas } from "@/modules/precios/actions";
+// in its own tab (/ventas) so this screen stays focused on ringing up a sale.
 
 export default async function PosPage() {
   const userId = await requirePagePermiso("pos_vender");
@@ -42,12 +42,21 @@ export default async function PosPage() {
         .order("name", { ascending: true })
         .limit(30),
       insforge.database.from("inventories").select("id, name, sucursales(nombre)").order("created_at", { ascending: true }),
-      insforge.database
-        .from("customers")
-        .select("id, numero, nombre, telefono, is_system, descuento_pct, tipo")
-        .eq("is_active", true)
-        .order("is_system", { ascending: false })
-        .order("nombre", { ascending: true }),
+      // Ruli sells to one number inside the customer, so its till also loads
+      // every number. (telefono_etiqueta only exists in Ruli's database.)
+      MARCA.id === "ruli"
+        ? insforge.database
+            .from("customers")
+            .select("id, numero, nombre, telefono, telefono_etiqueta, is_system, descuento_pct, tipo, customer_phones(telefono, etiqueta)")
+            .eq("is_active", true)
+            .order("is_system", { ascending: false })
+            .order("nombre", { ascending: true })
+        : insforge.database
+            .from("customers")
+            .select("id, numero, nombre, telefono, is_system, descuento_pct, tipo")
+            .eq("is_active", true)
+            .order("is_system", { ascending: false })
+            .order("nombre", { ascending: true }),
       listarCategorias(),
     ]);
 
@@ -88,14 +97,23 @@ export default async function PosPage() {
     sucursal_name: invSucursal.get(p.inventory_id) ?? null,
   }));
 
-  const customers = (customerData ?? []) as {
+  const customers = ((customerData ?? []) as unknown as {
     id: string;
     nombre: string;
     telefono: string;
+    telefono_etiqueta?: string | null;
     is_system: boolean;
     descuento_pct: number | null;
     tipo: string | null;
-  }[];
+    customer_phones?: { telefono: string; etiqueta: string | null }[];
+  }[]).map(({ customer_phones, telefono_etiqueta, ...c }) => ({
+    ...c,
+    // Principal first; absent on Fiable, where the picker stays as it was.
+    telefonos:
+      customer_phones && !c.is_system
+        ? [{ telefono: c.telefono, nombre: telefono_etiqueta ?? null }, ...customer_phones.map((p) => ({ telefono: p.telefono, nombre: p.etiqueta }))]
+        : undefined,
+  }));
 
   // Counts travel with them: they decide which get a chip and which sit in
   // the searchable list.

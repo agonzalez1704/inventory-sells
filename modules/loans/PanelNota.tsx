@@ -149,6 +149,11 @@ export function PanelNota({
                   Nota {v.id.replace(/-/g, "").slice(0, 8).toUpperCase()} · {hora(v.created_at)}
                   {v.vendedor && ` · ${v.vendedor}`}
                 </p>
+                {v.pidio_telefono && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Pidió: {[v.pidio_nombre, v.pidio_telefono].filter(Boolean).join(" · ")}
+                  </p>
+                )}
               </div>
               <Button variant="ghost" size="icon" onClick={onClose} aria-label="Cerrar">
                 <X className="h-5 w-5" />

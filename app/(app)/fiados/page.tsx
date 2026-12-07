@@ -1,3 +1,4 @@
+import { MARCA } from "@/lib/marca";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { getPermisos, requirePagePermiso } from "@/lib/auth/profile";
 import { comprobanteObligatorio } from "@/modules/config/negocio";
@@ -28,7 +29,10 @@ export default async function FiadosPage({
   let fiadosQuery = insforge.database
     .from("sales")
     .select(
-      "id, total_cents, note, created_at, sold_by, fiado_publico, importe_cents, customer_id, customers(id, nombre, telefono, is_system, credito_dias), sale_items(product_id, qty, unit_price_cents, products(name, sku)), sale_pagos(id, monto_cents, metodo, created_at, created_by)",
+      // pidio_*: who inside the customer ordered. The columns only exist in Ruli.
+      MARCA.id === "ruli"
+        ? "id, total_cents, note, created_at, sold_by, fiado_publico, importe_cents, customer_id, pidio_nombre, pidio_telefono, customers(id, nombre, telefono, is_system, credito_dias), sale_items(product_id, qty, unit_price_cents, products(name, sku)), sale_pagos(id, monto_cents, metodo, created_at, created_by)"
+        : "id, total_cents, note, created_at, sold_by, fiado_publico, importe_cents, customer_id, customers(id, nombre, telefono, is_system, credito_dias), sale_items(product_id, qty, unit_price_cents, products(name, sku)), sale_pagos(id, monto_cents, metodo, created_at, created_by)",
     )
     .eq("status", "pending")
     .order("created_at", { ascending: true });

@@ -167,6 +167,7 @@ export function PanelVenta({
               <dl>
                 <p className="mb-1.5 text-[15px] font-semibold">Detalle</p>
                 <Dato k="Cliente">{v.customer_name || "—"}</Dato>
+                {v.pidio_telefono && <Dato k="Pidió">{[v.pidio_nombre, v.pidio_telefono].filter(Boolean).join(" · ")}</Dato>}
                 <Dato k="Vendedor">{v.vendedor ?? "—"}</Dato>
                 <Dato k="Canal">{v.canal === "online" ? "En línea" : "Mostrador"}</Dato>
                 {v.settled_at && (
@@ -238,6 +239,7 @@ function Ticket({ v, tienda }: { v: VentaLista; tienda: TicketTienda }) {
         total: v.total_cents,
         metodoPago: v.payment_method,
         cliente: v.customer_name,
+        pidio: v.pidio_telefono ? [v.pidio_nombre, v.pidio_telefono].filter(Boolean).join(" · ") : null,
         tipo: "venta",
         encabezado: tienda.encabezado,
         garantia: tienda.garantia,

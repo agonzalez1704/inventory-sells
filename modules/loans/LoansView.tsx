@@ -49,6 +49,9 @@ export type Loan = {
   pagado_cents: number;
   abonos: Abono[];
   vendedor: string | null;
+  /** Who inside the customer ordered (Ruli). */
+  pidio_nombre?: string | null;
+  pidio_telefono?: string | null;
   cliente: PickerCustomer | null;
   credito_dias: number | null;
   fiado_publico?: boolean;
@@ -123,7 +126,7 @@ export function LoansView({
       if (filtro === "abonos" && l.pagado_cents === 0) return false;
       if (filtro === "sin-cliente" && l.cliente && !l.cliente.is_system) return false;
       if (!texto) return true;
-      const hay = `${l.note ?? ""} ${l.cliente?.nombre ?? ""} ${l.cliente?.telefono ?? ""} ${l.vendedor ?? ""} ${l.sale_items
+      const hay = `${l.note ?? ""} ${l.cliente?.nombre ?? ""} ${l.cliente?.telefono ?? ""} ${l.pidio_nombre ?? ""} ${l.pidio_telefono ?? ""} ${l.vendedor ?? ""} ${l.sale_items
         .map((i) => i.products?.name ?? "")
         .join(" ")}`.toLowerCase();
       return hay.includes(texto);
@@ -415,6 +418,7 @@ function FilaNota({
           </span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground tabular-nums">
             {fechaCorta(loan.created_at)} · {edad(dias)}
+            {loan.pidio_telefono && ` · pidió ${loan.pidio_nombre || loan.pidio_telefono}`}
             {loan.vendedor && ` · ${loan.vendedor}`}
             {loan.sale_items.length > 0 &&
               ` · ${loan.sale_items.map((i) => i.products?.name ?? "Producto").join(", ")}`}

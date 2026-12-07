@@ -8,6 +8,8 @@ import {
   ChevronsUpDown,
   Search,
   UserPlus,
+  User,
+  Plus,
   Check,
   ArrowLeft,
 } from "lucide-react";
@@ -15,12 +17,15 @@ import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { PhoneField } from "./PhoneField";
-import { crearCliente } from "./actions";
+import { crearCliente, agregarPersona } from "./actions";
 import { unwrap } from "@/lib/errors";
 import { MARCA } from "@/lib/marca";
 
 // Customer numbers are Refaccionaria Ruli's way of naming clients.
 const RULI = MARCA.id === "ruli";
+
+/** One number inside a customer: the mechanic who asks, not the workshop. */
+export type Persona = { telefono: string; nombre: string | null };
 
 export type PickerCustomer = {
   id: string;
@@ -29,6 +34,9 @@ export type PickerCustomer = {
   is_system: boolean;
   /** Número de cliente; the list is searchable by it when the page selects it. */
   numero?: number | null;
+  /** Every number of the customer, the principal first. When the page sends
+   *  them (Ruli's till), a customer with several asks "¿quién pide?". */
+  telefonos?: Persona[];
 };
 
 // Sale customer selector: defaults to the walk-in "Mostrador", searches
@@ -37,6 +45,7 @@ export type PickerCustomer = {
 export function CustomerPicker({
   customers,
   value,
+  persona = null,
   onChange,
   placeholder = "Elegir cliente",
   excludeSystem = false,
@@ -44,13 +53,17 @@ export function CustomerPicker({
 }: {
   customers: PickerCustomer[];
   value: PickerCustomer | null;
-  onChange: (c: PickerCustomer) => void;
+  /** The number the sale is made out to, when the customer has several. */
+  persona?: Persona | null;
+  onChange: (c: PickerCustomer, persona?: Persona | null) => void;
   placeholder?: string;
   excludeSystem?: boolean;
   openUp?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<"list" | "new">("list");
+  const [view, setView] = useState<"list" | "new" | "quien" | "otro">("list");
+  // The customer whose numbers are on screen ("¿quién pide?").
+  const [quien, setQuien] = useState<PickerCustomer | null>(null);
   const [q, setQ] = useState("");
   const [list, setList] = useState<PickerCustomer[]>(customers);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -123,8 +136,35 @@ export function CustomerPicker({
     });
   }, [q, list, excludeSystem]);
 
-  function pick(c: PickerCustomer) {
-    onChange(c);
+  // People inside customers, found by their own name or number. Only where a
+  // customer has several: with one number the customer row already is it.
+  const personas = useMemo(() => {
+    const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (!tokens.length) return [];
+    return list
+      .filter((c) => !c.is_system && (c.telefonos?.length ?? 0) > 1)
+      .flatMap((c) =>
+        c.telefonos!
+          .filter((p) => {
+            const propio = `${p.nombre ?? ""} ${p.telefono}`.toLowerCase();
+            const hay = `${propio} ${c.nombre.toLowerCase()}`;
+            return tokens.some((t) => propio.includes(t)) && tokens.every((t) => hay.includes(t));
+          })
+          .map((p) => ({ c, p })),
+      )
+      .slice(0, 20);
+  }, [q, list]);
+
+  function pick(c: PickerCustomer, p?: Persona) {
+    const tels = c.telefonos ?? [];
+    // Several numbers and none chosen: ask who is ordering first.
+    if (!p && tels.length > 1) {
+      setQuien(c);
+      setView("quien");
+      setQ("");
+      return;
+    }
+    onChange(c, p ?? tels[0] ?? null);
     setOpen(false);
     setQ("");
     setView("list");
@@ -140,7 +180,16 @@ export function CustomerPicker({
     <div className="relative" ref={rootRef}>
       <button
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          // Reopening on a customer with several numbers goes straight to its
+          // people: changing who ordered is the likelier reason to come back.
+          const varios = !!value && (value.telefonos?.length ?? 0) > 1;
+          if (!open) {
+            setQuien(varios ? value : null);
+            setView(varios ? "quien" : "list");
+          }
+          setOpen((o) => !o);
+        }}
         aria-label="Elegir cliente"
         className="flex h-11 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 text-left text-sm transition-colors hover:border-ring/40 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-ring/40"
       >
@@ -160,11 +209,11 @@ export function CustomerPicker({
             value ? "font-medium" : "text-muted-foreground",
           )}
         >
-          {value ? value.nombre : placeholder}
+          {value ? (persona?.nombre ? `${persona.nombre} · ${value.nombre}` : value.nombre) : placeholder}
         </span>
-        {value && !value.is_system && value.telefono && (
+        {value && !value.is_system && (persona?.telefono || value.telefono) && (
           <span className="shrink-0 text-xs text-muted-foreground">
-            {value.telefono}
+            {persona?.telefono || value.telefono}
           </span>
         )}
         <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -205,6 +254,31 @@ export function CustomerPicker({
                 </div>
               </div>
               <ul className="min-h-0 flex-1 overflow-auto py-1">
+                {personas.length > 0 && (
+                  <li className="px-3 pt-1.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Personas</li>
+                )}
+                {personas.map(({ c, p }) => (
+                  <li key={`${c.id}:${p.telefono}`}>
+                    <button
+                      type="button"
+                      onClick={() => pick(c, p)}
+                      className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                        <User className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">
+                          {p.nombre ? `${p.nombre} · ${c.nombre}` : c.nombre}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">{p.telefono}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {personas.length > 0 && filtered.length > 0 && (
+                  <li className="px-3 pt-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Clientes</li>
+                )}
                 {filtered.map((c) => (
                   <li key={c.id}>
                     <button
@@ -231,7 +305,7 @@ export function CustomerPicker({
                         </span>
                         {c.telefono && !c.is_system && (
                           <span className="block truncate text-xs text-muted-foreground">
-                            {c.telefono}
+                            {(c.telefonos?.length ?? 0) > 1 ? `${c.telefonos!.length} números · elegir persona` : c.telefono}
                           </span>
                         )}
                       </span>
@@ -241,7 +315,7 @@ export function CustomerPicker({
                     </button>
                   </li>
                 ))}
-                {filtered.length === 0 && (
+                {filtered.length === 0 && personas.length === 0 && (
                   <li className="px-3 py-4 text-center text-xs text-muted-foreground">
                     Sin coincidencias
                   </li>
@@ -258,6 +332,70 @@ export function CustomerPicker({
                 </button>
               </div>
             </>
+          ) : view === "quien" && quien ? (
+            <>
+              <div className="flex shrink-0 items-center gap-1.5 border-b border-border p-2.5">
+                <button
+                  type="button"
+                  onClick={() => setView("list")}
+                  aria-label="Volver a la lista"
+                  className="cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{quien.nombre}</span>
+                  <span className="block text-xs text-muted-foreground">¿Quién pide?</span>
+                </span>
+              </div>
+              <ul className="min-h-0 flex-1 overflow-auto py-1">
+                {(quien.telefonos ?? []).map((p, i) => (
+                  <li key={p.telefono}>
+                    <button
+                      type="button"
+                      onClick={() => pick(quien, p)}
+                      className="flex min-h-11 w-full items-center gap-2 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
+                    >
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-accent-soft text-accent">
+                        <User className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">
+                          {p.nombre || "Sin nombre"}
+                          {i === 0 && <span className="ml-1.5 text-xs font-normal text-muted-foreground">principal</span>}
+                        </span>
+                        <span className="block truncate text-xs text-muted-foreground">{p.telefono}</span>
+                      </span>
+                      {value?.id === quien.id && persona?.telefono === p.telefono && (
+                        <Check className="h-4 w-4 shrink-0 text-accent" />
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="shrink-0 border-t border-border p-1.5">
+                <button
+                  type="button"
+                  onClick={() => setView("otro")}
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-accent transition-colors hover:bg-accent-soft"
+                >
+                  <Plus className="h-4 w-4" />
+                  Otro número
+                </button>
+              </div>
+            </>
+          ) : view === "otro" && quien ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <OtroNumeroForm
+                cliente={quien}
+                onCancel={() => setView("quien")}
+                onCreated={(p) => {
+                  const c = { ...quien, telefonos: [...(quien.telefonos ?? []), p] };
+                  setList((l) => l.map((x) => (x.id === c.id ? c : x)));
+                  pick(c, p);
+                }}
+              />
+            </div>
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
             <NewCustomerForm
@@ -273,6 +411,65 @@ export function CustomerPicker({
         </div>,
         document.body,
       )}
+    </div>
+  );
+}
+
+// A number that is not on the customer's file yet (a new mechanic at the
+// counter). It is saved to the file so the next sale finds it.
+function OtroNumeroForm({
+  cliente,
+  onCancel,
+  onCreated,
+}: {
+  cliente: PickerCustomer;
+  onCancel: () => void;
+  onCreated: (p: Persona) => void;
+}) {
+  const [nombre, setNombre] = useState("");
+  const [telefono, setTelefono] = useState("");
+  const [pending, start] = useTransition();
+
+  function save() {
+    if (!nombre.trim()) return toast.error("Falta el nombre de quien pide");
+    if (telefono.replace(/\D/g, "").length < 10) return toast.error("Teléfono: al menos 10 dígitos");
+    start(async () => {
+      const r = await agregarPersona(cliente.id, telefono, nombre);
+      if (!r.ok) return void toast.error(r.error);
+      onCreated({ telefono: r.data.telefono, nombre: r.data.etiqueta });
+    });
+  }
+
+  return (
+    <div className="space-y-2.5 p-3">
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={onCancel}
+          aria-label="Volver"
+          className="cursor-pointer rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </button>
+        <span className="min-w-0 truncate text-sm font-medium">Otro número de {cliente.nombre}</span>
+      </div>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-muted-foreground">Nombre de quien pide</span>
+        <Input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Ej. Beto" autoFocus />
+      </label>
+      <label className="block">
+        <span className="mb-1 block text-xs font-medium text-muted-foreground">Teléfono / WhatsApp</span>
+        <PhoneField value={telefono} onChange={setTelefono} />
+      </label>
+      <p className="text-xs text-muted-foreground">Se guarda en la ficha del cliente.</p>
+      <div className="flex justify-end gap-2 pt-1">
+        <Button variant="ghost" size="sm" onClick={onCancel} disabled={pending}>
+          Cancelar
+        </Button>
+        <Button size="sm" onClick={save} loading={pending}>
+          Guardar y usar
+        </Button>
+      </div>
     </div>
   );
 }

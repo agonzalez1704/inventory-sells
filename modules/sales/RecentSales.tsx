@@ -25,6 +25,9 @@ export type SaleWithItems = Sale & {
   sale_items: SaleLine[];
   vendedor?: string | null;
   canal?: string | null;
+  /** Who inside the customer ordered (Ruli). */
+  pidio_nombre?: string | null;
+  pidio_telefono?: string | null;
   /** When a credit note was paid off. The date the sale really happened. */
   settled_at?: string | null;
   /** Business account the transfer landed in, per the tagged proof. */

@@ -337,6 +337,16 @@ export async function agregarTelefono(
   return data as CustomerPhone;
 }
 
+// The till's "otro número": same insert, with the reason returned (Next hides
+// thrown messages in production).
+export async function agregarPersona(
+  customerId: string,
+  telefono: string,
+  nombre: string,
+): Promise<ActionResult<CustomerPhone>> {
+  return attempt("agregarPersona", () => agregarTelefono(customerId, telefono, nombre));
+}
+
 export async function quitarTelefono(phoneId: string): Promise<void> {
   const { userId } = await auth();
   if (!userId) throw new Error("No autenticado");

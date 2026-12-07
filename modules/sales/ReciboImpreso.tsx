@@ -118,6 +118,7 @@ export function ReciboImpreso({
             {ticket.cliente && (
               <p className="mt-1 text-center text-neutral-700">Cliente: {ticket.cliente}</p>
             )}
+            {ticket.pidio && <p className="text-center text-neutral-700">Pidió: {ticket.pidio}</p>}
             <p className="my-2 border-t border-dashed border-neutral-300" />
             {ticket.items.map((it, i) => (
               <p key={i} className="flex justify-between gap-2">

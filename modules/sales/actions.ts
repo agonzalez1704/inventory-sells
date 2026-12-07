@@ -120,6 +120,19 @@ export async function registerSale(
   return { saleId };
 }
 
+// Who inside the customer ordered (Ruli: the mechanic's number, not the
+// workshop). Recorded after the sale so its failure never undoes a charge.
+// ponytail: second round trip, not atomic with the sale; fold into
+// register_sale / register_loan if "sin persona" notes ever show up.
+export async function ventaPidio(saleId: string, telefono: string): Promise<ActionResult> {
+  return attempt("ventaPidio", async () => {
+    const insforge = await createInsForgeServerClient();
+    const { error } = await insforge.database.rpc("venta_pidio", { p_sale_id: saleId, p_telefono: telefono });
+    if (error) throw new Error(error.message ?? "No se guardó quién pidió");
+    return null;
+  });
+}
+
 // Lend items on credit (fiado): stock leaves now, payment pending. With a
 // customer the note is an optional reminder; on a walk-in debt it IS the
 // debtor, and the RPC requires it.

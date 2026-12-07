@@ -1,3 +1,4 @@
+import { MARCA } from "@/lib/marca";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { getPermisos, getProfile, requirePagePermiso } from "@/lib/auth/profile";
@@ -59,8 +60,11 @@ export default async function VentasPage({
     is_system: boolean;
   }[];
 
+  // pidio_*: who inside the customer ordered. The columns only exist in Ruli.
   const SELECT_VENTA =
-    "id, total_cents, payment_method, customer_name, canal, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))";
+    MARCA.id === "ruli"
+      ? "id, total_cents, payment_method, customer_name, pidio_nombre, pidio_telefono, canal, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))"
+      : "id, total_cents, payment_method, customer_name, canal, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))";
 
   // A sale belongs to the day its money landed. Direct sales land when they
   // are created; a credit note lands when it settles — so the range filters
