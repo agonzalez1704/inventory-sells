@@ -245,6 +245,7 @@ function Ticket({ v, tienda }: { v: VentaLista; tienda: TicketTienda }) {
         tipo: "venta",
         encabezado: tienda.encabezado,
         garantia: tienda.garantia,
+        qr: v.qr_token ?? null,
       })}
     />
   );

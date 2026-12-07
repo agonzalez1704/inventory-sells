@@ -67,6 +67,8 @@ const GRUPOS: {
       { href: "/cotizaciones", label: "Cotizaciones", icon: FileText, permiso: "cotizar" },
       { href: "/pedidos", label: "Pedidos", icon: Package, permiso: "surtir" },
       { href: "/surtido", label: "Por surtir", icon: ClipboardList, permiso: "surtir" },
+      // Deliveries by QR exist only in Ruli.
+      ...(MARCA.id === "ruli" ? [{ href: "/entregas", label: "Mis entregas", icon: Truck, permiso: "repartir" as const }] : []),
       { href: "/requisiciones", label: "Requisiciones", icon: ClipboardCheck, permiso: "abastecer" },
       { href: "/fiados", label: "Notas de crédito", icon: HandCoins, permiso: "pos_vender" },
       { href: "/adelantos", label: "Adelantos", icon: Wallet, permiso: "pos_vender" },

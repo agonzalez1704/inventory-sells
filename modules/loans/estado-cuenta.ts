@@ -44,6 +44,7 @@ export function ticketDeNota(l: Loan, pie: PieNota): TicketData {
     resta: resta(l),
     encabezado: pie.encabezado,
     garantia: pie.garantia,
+    qr: l.qr_token ?? null,
   };
 }
 

@@ -1,4 +1,5 @@
 import { formatMXN } from "@/lib/money";
+import { renderSVG } from "uqr";
 import { MARCA } from "@/lib/marca";
 
 // A receipt to print on the Hostech HT-100 (80mm thermal, ~48 mono chars).
@@ -32,6 +33,8 @@ export type TicketData = {
   /** Header lines (Configuración → Tienda). First is the big one. Empty keeps
    *  the brand's own name and tagline. */
   encabezado?: string[] | null;
+  /** Ruli: the sale's QR key; the ticket prints a QR to /v/<key>. */
+  qr?: string | null;
 };
 
 const PAGO: Record<string, string> = {
@@ -107,6 +110,7 @@ export function buildTicketHTML(d: TicketData): string {
   .tag { display: inline-block; border: 1px solid #000; padding: 1px 6px; font-weight: 700; }
   .foot { margin-top: 8px; }
   .terminos { font-size: 11px; line-height: 1.3; white-space: pre-wrap; }
+  .qr svg { width: 120px; height: 120px; }
 </style></head>
 <body>
   ${encabezado(d)}
@@ -126,6 +130,7 @@ export function buildTicketHTML(d: TicketData): string {
   ${d.resta != null ? `<div class="total" style="font-size:14px"><span>${d.resta > 0 ? "RESTA" : "LIQUIDADO"}</span><span>${formatMXN(d.resta)}</span></div>` : ""}
   ${d.garantia ? `<div class="sep"></div><div class="terminos">${esc(d.garantia)}</div>` : ""}
   <div class="sep"></div>
+  ${d.qr && typeof location !== "undefined" ? `<div class="center qr">${renderSVG(`${location.origin}/v/${d.qr}`, { border: 1, ecc: "M" })}<div>Escanea para ver tu compra</div></div>` : ""}
   <div class="center foot">${esFiado ? "Comprobante de nota de crédito" : "¡Gracias por su compra!"}</div>
   ${typeof location !== "undefined" ? `<div class="center muted">${esc(location.host)}</div>` : ""}
 </body></html>`;

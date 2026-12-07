@@ -6,6 +6,7 @@ import { Camera, Boxes, ShoppingCart, ArrowRight } from "lucide-react";
 import { Logo } from "@/components/logo";
 import { HeaderPublico } from "@/components/app-shell";
 import { rutaDeInicio } from "@/modules/dashboards/inicio";
+import { getPermisos } from "@/lib/auth/profile";
 import { MARCA } from "@/lib/marca";
 import { LandingRuli } from "@/modules/landing/LandingRuli";
 import type { Metadata } from "next";
@@ -50,7 +51,12 @@ import { Suspense } from "react";
 async function RedirigirSiEntrado() {
   const { userId } = await auth();
   // Their chosen home dashboard, if they picked one.
-  if (userId) redirect(await rutaDeInicio(userId, "/inventario"));
+  if (userId) {
+    // A repartidor has no inventory to see: their deliveries are home.
+    const perms = await getPermisos(userId);
+    const inicio = !perms.has("inventario_ver") && perms.has("repartir") ? "/entregas" : "/inventario";
+    redirect(await rutaDeInicio(userId, inicio));
+  }
   return null;
 }
 

@@ -142,7 +142,7 @@ export type EntregaVenta = {
 
 // How it leaves the shop (Ruli). A credit note, or anything sent a domicilio,
 // goes to the surtidores. Same after-the-sale round trip as ventaPidio.
-export async function ventaEntrega(saleId: string, e: EntregaVenta): Promise<ActionResult> {
+export async function ventaEntrega(saleId: string, e: EntregaVenta): Promise<ActionResult<{ qr: string | null }>> {
   return attempt("ventaEntrega", async () => {
     const { userId } = await auth();
     const insforge = await createInsForgeServerClient();
@@ -155,7 +155,9 @@ export async function ventaEntrega(saleId: string, e: EntregaVenta): Promise<Act
     });
     if (error) throw new Error(error.message ?? "No se guardó la entrega");
     if (data === true) after(() => notifySurtidoNuevo(saleId, userId));
-    return null;
+    // The ticket's QR key, printed right away.
+    const { data: s } = await insforge.database.from("sales").select("qr_token").eq("id", saleId).maybeSingle();
+    return { qr: (s as { qr_token?: string } | null)?.qr_token ?? null };
   });
 }
 

@@ -3,6 +3,8 @@
 /** How a sale leaves the shop and where its picking stands (Ruli only). */
 export type SurtidoInfo = {
   canal?: string | null;
+  /** The ticket QR's key. */
+  qr_token?: string | null;
   entrega?: "presencial" | "domicilio" | null;
   entrega_direccion?: string | null;
   entrega_recibe?: string | null;
@@ -20,7 +22,7 @@ export type SurtidoInfo = {
 
 /** The raw columns a page selects to fill SurtidoInfo (plus canal, which pages already read). */
 export const SURTIDO_COLS =
-  "entrega, entrega_direccion, entrega_recibe, entrega_ruta, surtido_estado, surtido_desde, surtidor_id, surtida_por";
+  "qr_token, entrega, entrega_direccion, entrega_recibe, entrega_ruta, surtido_estado, surtido_desde, surtidor_id, surtida_por";
 
 /** Fill the names and flags from the raw row. */
 export function conSurtido<T extends { sold_by?: string | null; surtidor_id?: string | null; surtida_por?: string | null }>(

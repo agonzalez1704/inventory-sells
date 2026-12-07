@@ -814,9 +814,11 @@ export function SalesScreen({
           const rp = await ventaPidio(saleId, pidio);
           if (!rp.ok) toast.error(`Venta ok, pero no se guardó quién pidió: ${rp.error}`);
         }
+        let qr: string | null = null;
         if (pideEntrega) {
           const re = await ventaEntrega(saleId, entregaUsada);
           if (!re.ok) toast.error(`Venta ok, pero no se guardó la entrega: ${re.error}`);
+          else qr = re.data.qr;
         }
         // Transfer proof rides AFTER the sale: its failure downgrades a toast,
         // never the charge.
@@ -834,7 +836,7 @@ export function SalesScreen({
           const rt = await asignarTerminalVenta(saleId, terminalId);
           if (!rt.ok) toast.error(`Venta ok, pero la terminal no se registró: ${rt.error}`);
         }
-        const ticket: TicketData = { folio: saleId, fecha: new Date().toISOString(), ...ticketBase };
+        const ticket: TicketData = { folio: saleId, fecha: new Date().toISOString(), ...ticketBase, qr };
         const usoSaldo = (pagos ?? []).find((p) => p.metodo === "saldo")?.monto_cents ?? 0;
         setRecibo({ ticket, usoSaldo, saldoRestante: Math.max(0, saldo - usoSaldo) });
         setUltima({ ticket });

@@ -1,5 +1,6 @@
 "use client";
 
+import { renderSVG } from "uqr";
 import { useEffect, useState } from "react";
 import { Check, Printer, Loader2 } from "lucide-react";
 import { formatMXN } from "@/lib/money";
@@ -171,6 +172,16 @@ export function ReciboImpreso({
                 <p className="my-2 border-t border-dashed border-neutral-300" />
                 <p className="text-[11px] leading-snug whitespace-pre-wrap text-neutral-700">{ticket.garantia}</p>
               </>
+            )}
+            {ticket.qr && typeof window !== "undefined" && (
+              <div className="mt-3 flex flex-col items-center gap-1 text-[11px] text-neutral-600">
+                {/* uqr returns a self-contained <svg>, built from our own URL. */}
+                <div
+                  className="h-28 w-28 [&>svg]:h-full [&>svg]:w-full"
+                  dangerouslySetInnerHTML={{ __html: renderSVG(`${window.location.origin}/v/${ticket.qr}`, { border: 1, ecc: "M" }) }}
+                />
+                Escanea para ver tu compra
+              </div>
             )}
             <p className="mt-3 text-center text-neutral-500">¡Gracias por su compra!</p>
           </article>
