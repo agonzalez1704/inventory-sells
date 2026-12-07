@@ -11,6 +11,8 @@ import { Select } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import { entregaTexto } from "@/modules/proveedores/ProveedoresView";
 import { DemandaTab } from "@/modules/demanda/DemandaTab";
+import { NotasSurtir } from "./NotasSurtir";
+import type { NotaPorSurtir } from "./notas";
 import { listaDemanda, type DemandaAgrupada } from "@/modules/demanda/actions";
 import {
   asignarProveedorASku,
@@ -41,7 +43,14 @@ export function SurtidoView({
   proveedores,
   negocio,
   demanda,
+  notas,
+  yo,
+  abrirNota = null,
 }: {
+  /** Ruli: credit notes and deliveries waiting for a surtidor. */
+  notas?: NotaPorSurtir[];
+  yo?: string;
+  abrirNota?: string | null;
   grupos: FaltantesProveedor[];
   enCamino: PedidoSurtido[];
   proveedores: { id: string; nombre: string; telefono: string | null }[];
@@ -50,7 +59,7 @@ export function SurtidoView({
   /** What the counter could not sell, grouped by model. */
   demanda: DemandaAgrupada[];
 }) {
-  const [tab, setTab] = useState<"pedir" | "piden" | "camino">("pedir");
+  const [tab, setTab] = useState<"notas" | "pedir" | "piden" | "camino">(notas ? "notas" : "pedir");
   // The buyer widens the window from the tab itself; the server sends 30 days.
   const [dias, setDias] = useState(30);
   const [lista, setLista] = useState(demanda);
@@ -89,6 +98,7 @@ export function SurtidoView({
         <div className="inline-flex rounded-xl bg-muted p-1 text-sm">
           {(
             [
+              ...(notas ? ([["notas", "Notas", notas.filter((n) => n.estado === "por_tomar").length]] as const) : []),
               ["pedir", "Por pedir", piezas],
               ["piden", "Piden y no hay", demanda.reduce((s, d) => s + d.piezas, 0)],
               ["camino", "Por llegar", enCamino.length],
@@ -107,7 +117,9 @@ export function SurtidoView({
         </div>
       </div>
 
-      {tab === "piden" ? (
+      {tab === "notas" && notas ? (
+        <NotasSurtir notas={notas} yo={yo ?? ""} abrir={abrirNota} />
+      ) : tab === "piden" ? (
         <DemandaTab lista={lista} dias={dias} onDias={cambiarDias} />
       ) : tab === "pedir" ? (
         grupos.length === 0 ? (

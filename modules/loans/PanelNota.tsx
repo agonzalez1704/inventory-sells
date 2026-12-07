@@ -1,5 +1,6 @@
 "use client";
 
+import { SurtidoBloque } from "@/modules/surtido/SurtidoBloque";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -161,6 +162,7 @@ export function PanelNota({
             </div>
 
             <div data-base-ui-swipe-ignore className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
+              <SurtidoBloque saleId={v.id} s={v} />
               <div className="space-y-3 rounded-2xl border border-border bg-muted/30 p-4">
                 <div className="flex items-baseline justify-between gap-3">
                   <span className="text-sm text-muted-foreground">Le queda por pagar</span>

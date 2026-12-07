@@ -440,3 +440,111 @@ export async function notifyGarantia(garantiaId: string): Promise<void> {
     console.error("notifyGarantia failed:", e);
   }
 }
+
+/* ── Surtido (Ruli): credit notes and deliveries picked by the surtidores ── */
+
+/** Everyone holding one role, by its slug. */
+async function usuariosConRol(slugs: string[]): Promise<string[]> {
+  const { data: roles } = await insforgeAdmin.database.from("roles").select("id").in("slug", slugs);
+  const ids = ((roles ?? []) as { id: string }[]).map((r) => r.id);
+  if (!ids.length) return [];
+  const { data } = await insforgeAdmin.database.from("profiles").select("id").in("role_id", ids);
+  return ((data ?? []) as { id: string }[]).map((p) => p.id);
+}
+
+type NotaSurtido = {
+  status: string;
+  customer_name: string | null;
+  sold_by: string | null;
+  entrega: string | null;
+  surtidor_id: string | null;
+  sale_items: { qty: number }[];
+};
+
+async function notaSurtido(saleId: string): Promise<NotaSurtido | null> {
+  const { data } = await insforgeAdmin.database
+    .from("sales")
+    .select("status, customer_name, sold_by, entrega, surtidor_id, sale_items(qty)")
+    .eq("id", saleId)
+    .maybeSingle();
+  return (data as unknown as NotaSurtido | null) ?? null;
+}
+
+// The seller's own screen for it: a credit note lives in Notas, a sale in Ventas.
+const urlVendedor = (n: NotaSurtido, saleId: string) =>
+  n.status === "pending" ? `/fiados?fiado=${saleId}` : `/ventas?venta=${saleId}`;
+
+const piezasDe = (n: NotaSurtido) => {
+  const k = (n.sale_items ?? []).reduce((s, i) => s + Number(i.qty ?? 0), 0);
+  return `${k} ${k === 1 ? "pieza" : "piezas"}`;
+};
+
+/**
+ * A note went to picking: every surtidor hears it, the first to take it owns
+ * it. Same tag on every phone, so taking it can replace the alert.
+ */
+export async function notifySurtidoNuevo(saleId: string, actorId: string | null): Promise<void> {
+  try {
+    const n = await notaSurtido(saleId);
+    if (!n) return;
+    const targets = (await usuariosConRol(["surtidor"])).filter((id) => id !== actorId);
+    if (!targets.length) return;
+    const vendedor = await sellerName(n.sold_by);
+    await pushToUsers(targets, {
+      title: `Nota por surtir · ${n.customer_name ?? "Mostrador"}`,
+      body: [piezasDe(n), n.entrega === "domicilio" ? "Envío a domicilio" : "Presencial", vendedor && `la levantó ${vendedor}`]
+        .filter(Boolean)
+        .join(" · ") + ". Tómala si estás libre.",
+      url: `/surtido?tab=notas&nota=${saleId}`,
+      tag: `surtir-${saleId}`,
+    });
+  } catch (e) {
+    console.error("notifySurtidoNuevo failed:", e);
+  }
+}
+
+/** Surtida: back to the seller who rang it up, ready to hand over. */
+export async function notifySurtida(saleId: string, actorId: string): Promise<void> {
+  try {
+    const n = await notaSurtido(saleId);
+    if (!n?.sold_by || n.sold_by === actorId || n.sold_by === "online") return;
+    const quien = await sellerName(actorId);
+    await pushToUsers([n.sold_by], {
+      title: `Surtida · regresa contigo`,
+      body: `${n.customer_name ?? "Mostrador"} · ${piezasDe(n)}${quien ? ` · la surtió ${quien}` : ""}. Lista para entregar.`,
+      url: urlVendedor(n, saleId),
+      tag: `surtida-${saleId}`,
+    });
+  } catch (e) {
+    console.error("notifySurtida failed:", e);
+  }
+}
+
+/** Nobody took it in time: the seller who rang it up decides. */
+export async function notifySinSurtidor(saleId: string, minutos: number): Promise<void> {
+  const n = await notaSurtido(saleId);
+  if (!n?.sold_by || n.sold_by === "online") return;
+  await pushToUsers([n.sold_by], {
+    title: `Nadie ha tomado tu nota`,
+    body: `${n.customer_name ?? "Mostrador"} · ${minutos} min sin surtidor. Súrtela tú o avisa en bodega.`,
+    url: urlVendedor(n, saleId),
+    tag: `sin-surtidor-${saleId}`,
+  });
+}
+
+/** An online credit order: every seller hears it; the first to take it owns it. */
+export async function notifyPedidoOnlineCredito(saleId: string, folio: string, cliente: string): Promise<void> {
+  try {
+    const targets = await usuariosConRol(["vendedor", "encargado"]);
+    if (!targets.length) return;
+    const n = await notaSurtido(saleId);
+    await pushToUsers(targets, {
+      title: `Pedido en línea a crédito · ${cliente}`,
+      body: `${folio}${n ? ` · ${piezasDe(n)}` : ""}. ¿Lo atiendes tú?`,
+      url: `/fiados?fiado=${saleId}`,
+      tag: `online-${saleId}`,
+    });
+  } catch (e) {
+    console.error("notifyPedidoOnlineCredito failed:", e);
+  }
+}

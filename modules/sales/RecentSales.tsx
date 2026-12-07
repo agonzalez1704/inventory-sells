@@ -1,5 +1,6 @@
 "use client";
 
+import type { SurtidoInfo } from "@/modules/surtido/info";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -21,7 +22,7 @@ export type SaleLine = {
   unit_price_cents: number;
   products: { name: string; sku: string } | null;
 };
-export type SaleWithItems = Sale & {
+export type SaleWithItems = Sale & SurtidoInfo & {
   sale_items: SaleLine[];
   vendedor?: string | null;
   canal?: string | null;

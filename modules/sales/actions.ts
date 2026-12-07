@@ -8,7 +8,7 @@ import { attempt, type ActionResult } from "@/lib/errors";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { assertVentaPermitida } from "@/modules/sucursales/guard";
 import { toCents } from "@/lib/money";
-import { notifyNuevaVenta, notifyAbono, notifyCancelacion } from "@/lib/push";
+import { notifyNuevaVenta, notifyAbono, notifyCancelacion, notifySurtidoNuevo } from "@/lib/push";
 import type { CartLine, PaymentMethod, PaymentMethodVenta } from "@/lib/types";
 import type { SaleWithItems } from "./RecentSales";
 
@@ -129,6 +129,32 @@ export async function ventaPidio(saleId: string, telefono: string): Promise<Acti
     const insforge = await createInsForgeServerClient();
     const { error } = await insforge.database.rpc("venta_pidio", { p_sale_id: saleId, p_telefono: telefono });
     if (error) throw new Error(error.message ?? "No se guardó quién pidió");
+    return null;
+  });
+}
+
+export type EntregaVenta = {
+  entrega: "presencial" | "domicilio";
+  direccion?: string | null;
+  recibe?: string | null;
+  ruta?: "ruta" | "expres" | null;
+};
+
+// How it leaves the shop (Ruli). A credit note, or anything sent a domicilio,
+// goes to the surtidores. Same after-the-sale round trip as ventaPidio.
+export async function ventaEntrega(saleId: string, e: EntregaVenta): Promise<ActionResult> {
+  return attempt("ventaEntrega", async () => {
+    const { userId } = await auth();
+    const insforge = await createInsForgeServerClient();
+    const { data, error } = await insforge.database.rpc("venta_entrega", {
+      p_sale_id: saleId,
+      p_entrega: e.entrega,
+      p_direccion: e.direccion ?? null,
+      p_recibe: e.recibe ?? null,
+      p_ruta: e.ruta ?? null,
+    });
+    if (error) throw new Error(error.message ?? "No se guardó la entrega");
+    if (data === true) after(() => notifySurtidoNuevo(saleId, userId));
     return null;
   });
 }

@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { notifyAdmins } from "@/lib/push";
+import { notifyAdmins, notifyPedidoOnlineCredito } from "@/lib/push";
 import { MARCA } from "@/lib/marca";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { createConektaOrder, type ConektaMethod } from "@/lib/conekta";
@@ -253,7 +253,7 @@ export async function pagarACredito(
     if (!firma.startsWith("data:image/png;base64,")) throw new Error("Falta tu firma.");
 
     const { ordenId, folio } = await crearOrden(lineas, cliente, tipoEntrega, envio, cuenta);
-    const { error } = await insforgeAdmin.database.rpc("credito_orden_web", {
+    const { data: saleIdData, error } = await insforgeAdmin.database.rpc("credito_orden_web", {
       p_orden_id: ordenId,
       p_customer_id: customerId,
       p_firma: firma,
@@ -279,6 +279,8 @@ export async function pagarACredito(
         icon: MARCA.icono,
       }),
     );
+    // Ruli: every seller hears it; the first to take it owns the sale.
+    if (MARCA.id === "ruli" && saleIdData) after(() => notifyPedidoOnlineCredito(String(saleIdData), folio, cuenta.nombre));
     return { ordenId, folio, totalCents: Number((data as { total_cents: number } | null)?.total_cents ?? 0) };
   });
 }

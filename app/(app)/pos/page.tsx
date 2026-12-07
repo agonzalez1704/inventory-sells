@@ -47,7 +47,7 @@ export default async function PosPage() {
       MARCA.id === "ruli"
         ? insforge.database
             .from("customers")
-            .select("id, numero, nombre, telefono, telefono_etiqueta, is_system, descuento_pct, tipo, customer_phones(telefono, etiqueta)")
+            .select("id, numero, nombre, telefono, telefono_etiqueta, is_system, descuento_pct, tipo, direccion, referencias, customer_phones(telefono, etiqueta)")
             .eq("is_active", true)
             .order("is_system", { ascending: false })
             .order("nombre", { ascending: true })
@@ -106,8 +106,11 @@ export default async function PosPage() {
     descuento_pct: number | null;
     tipo: string | null;
     customer_phones?: { telefono: string; etiqueta: string | null }[];
-  }[]).map(({ customer_phones, telefono_etiqueta, ...c }) => ({
+    direccion?: string | null;
+    referencias?: string | null;
+  }[]).map(({ customer_phones, telefono_etiqueta, direccion, referencias, ...c }) => ({
     ...c,
+    direccion: [direccion, referencias].filter((x) => x?.trim()).join(" · ") || null,
     // Principal first; absent on Fiable, where the picker stays as it was.
     telefonos:
       customer_phones && !c.is_system
@@ -135,6 +138,7 @@ export default async function PosPage() {
       esAdmin={esAdmin}
       puedeLiberar={puedeLiberar}
       pideAutorizacion={pideAutorizacion}
+      pideEntrega={MARCA.id === "ruli"}
       puedeCotizar={puedeCotizar}
       garantia={terminosGarantia(tienda)}
       encabezado={encabezadoTicket(tienda)}

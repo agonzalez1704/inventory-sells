@@ -6,6 +6,7 @@ import { getTiendaInfo } from "@/modules/config/lib";
 import { encabezadoTicket, terminosGarantia } from "@/lib/tienda-info";
 import { LoansView, type Loan } from "@/modules/loans/LoansView";
 import type { PickerCustomer } from "@/modules/customers/CustomerPicker";
+import { SURTIDO_COLS, conSurtido } from "@/modules/surtido/info";
 
 export default async function FiadosPage({
   searchParams,
@@ -31,13 +32,16 @@ export default async function FiadosPage({
     .select(
       // pidio_*: who inside the customer ordered. The columns only exist in Ruli.
       MARCA.id === "ruli"
-        ? "id, total_cents, note, created_at, sold_by, fiado_publico, importe_cents, customer_id, pidio_nombre, pidio_telefono, customers(id, nombre, telefono, is_system, credito_dias), sale_items(product_id, qty, unit_price_cents, products(name, sku)), sale_pagos(id, monto_cents, metodo, created_at, created_by)"
+        ? `id, total_cents, note, created_at, sold_by, fiado_publico, importe_cents, customer_id, pidio_nombre, pidio_telefono, canal, ${SURTIDO_COLS}, customers(id, nombre, telefono, is_system, credito_dias), sale_items(product_id, qty, unit_price_cents, products(name, sku)), sale_pagos(id, monto_cents, metodo, created_at, created_by)`
         : "id, total_cents, note, created_at, sold_by, fiado_publico, importe_cents, customer_id, customers(id, nombre, telefono, is_system, credito_dias), sale_items(product_id, qty, unit_price_cents, products(name, sku)), sale_pagos(id, monto_cents, metodo, created_at, created_by)",
     )
     .eq("status", "pending")
     .order("created_at", { ascending: true });
+  // Ruli: an online credit order nobody took yet is every seller's to take.
   if (!veTodas)
-    fiadosQuery = fiadosQuery.or(`sold_by.eq.${userId},fiado_publico.eq.true`);
+    fiadosQuery = fiadosQuery.or(
+      `sold_by.eq.${userId},fiado_publico.eq.true${MARCA.id === "ruli" ? ",sold_by.eq.online" : ""}`,
+    );
 
   // What came in this week, for the header: abonos and settled notes alike.
   const hace7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
@@ -74,7 +78,7 @@ export default async function FiadosPage({
 
   // PostgREST returns the to-one `products`/`customers` embeds as objects; the
   // SDK's generic types them as arrays, so cast through unknown. Sum abonos.
-  const loans = (
+  const loans0 = (
     (data ?? []) as unknown as (Loan & {
       sold_by: string | null;
       fiado_publico?: boolean;
@@ -104,6 +108,10 @@ export default async function FiadosPage({
     credito_dias: l.customers?.credito_dias ?? null,
     fiado_publico: l.fiado_publico ?? false,
   })) as Loan[];
+  const loans =
+    MARCA.id === "ruli"
+      ? loans0.map((l) => conSurtido(l as Loan & { sold_by?: string | null }, (id) => sellerName.get(id), userId))
+      : loans0;
 
   // A note that repays a drawer withdrawal (a "pieza de fuera") says so.
   const idsNotas = loans.map((l) => l.id);

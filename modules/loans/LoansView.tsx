@@ -13,6 +13,8 @@ import { imprimirTicketNavegador } from "@/lib/ticket";
 import type { PickerCustomer } from "@/modules/customers/CustomerPicker";
 import type { SwapProduct } from "@/modules/sales/ItemSwapModal";
 import { PanelNota } from "./PanelNota";
+import type { SurtidoInfo } from "@/modules/surtido/info";
+import { SurtidoPill } from "@/modules/surtido/SurtidoBloque";
 import { CobrarPanel } from "./CobrarPanel";
 import { setFiadoPublico } from "@/modules/sales/actions";
 import {
@@ -40,7 +42,7 @@ export type Abono = {
   /** Who took the money — the counter asks this more than any other question. */
   quien: string | null;
 };
-export type Loan = {
+export type Loan = SurtidoInfo & {
   id: string;
   total_cents: number;
   note: string | null;
@@ -409,6 +411,7 @@ function FilaNota({
                 Pieza de fuera · repone {formatMXN(loan.retiro.monto_cents)}
               </span>
             )}
+            <SurtidoPill s={loan} />
             {!!loan.importe_cents && (
               <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300">
                 Importe {formatMXN(loan.importe_cents)} en caja

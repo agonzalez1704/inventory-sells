@@ -62,7 +62,8 @@ import { piezaDeTexto } from "./enter";
 import { CategoriaSheet } from "./CategoriaSheet";
 import { useLongPress } from "./useLongPress";
 import type { PrecioBase } from "./pos-prefs";
-import { registerSale, registerLoan, ventaPidio, type PagoSplit } from "./actions";
+import { registerSale, registerLoan, ventaEntrega, ventaPidio, type EntregaVenta, type PagoSplit } from "./actions";
+import { EntregaPicker } from "./EntregaPicker";
 import { liberarCreditoHoy, pedirLiberacion } from "@/modules/customers/actions";
 import { solicitarAutorizacion, cancelarAutorizacion } from "@/modules/credito/actions";
 import { unwrap } from "@/lib/errors";
@@ -85,7 +86,12 @@ export type SalesProduct = Pick<
   etiqueta?: string | null;
 };
 
-export type PosCustomer = PickerCustomer & { descuento_pct?: number | null; tipo?: string | null };
+export type PosCustomer = PickerCustomer & {
+  descuento_pct?: number | null;
+  tipo?: string | null;
+  /** The ficha's address, offered for an envío a domicilio (Ruli). */
+  direccion?: string | null;
+};
 
 const GRID_LIMIT = 30;
 const CHIPS = 12;
@@ -322,7 +328,10 @@ export function SalesScreen({
   piezaFuera = false,
   inventarios = {},
   reglas = SIN_REGLAS,
+  pideEntrega = false,
 }: {
+  /** Ruli: every sale and note says presencial or a domicilio. */
+  pideEntrega?: boolean;
   /** Prices by customer type (Ruli). */
   reglas?: ReglasPrecio;
   /** First page of the catalog, rendered before any search runs. */
@@ -375,6 +384,7 @@ export function SalesScreen({
   // The number inside the customer this sale is made out to (Ruli).
   const [persona, setPersona] = useState<Persona | null>(null);
   const [note, setNote] = useState("");
+  const [entrega, setEntrega] = useState<EntregaVenta>({ entrega: "presencial" });
   // "Importe": cash guarantee left with a credit note. Pesos as typed.
   const [importe, setImporte] = useState("");
   const [descManual, setDescManual] = useState<number | null>(null);
@@ -673,6 +683,7 @@ export function SalesScreen({
     setCart({});
     setCustomer(mostrador);
     setPersona(null);
+    setEntrega({ entrega: "presencial" });
     setNote("");
     setImporte("");
     setDescManual(null);
@@ -749,7 +760,8 @@ export function SalesScreen({
   // A customer with several numbers: the sale needs to say which one ordered.
   const variosNumeros = (customer.telefonos?.length ?? 0) > 1;
   const faltaPersona = variosNumeros && !persona;
-  const canSubmit = lines.length > 0 && !faltaCliente && !faltaPersona && !faltaNota && !importeInvalido && !importeCorto && !pending;
+  const faltaDireccion = pideEntrega && entrega.entrega === "domicilio" && !(entrega.direccion ?? "").trim();
+  const canSubmit = lines.length > 0 && !faltaCliente && !faltaPersona && !faltaDireccion && !faltaNota && !importeInvalido && !importeCorto && !pending;
 
   useEffect(() => {
     setSaldo(0);
@@ -789,6 +801,7 @@ export function SalesScreen({
 
     // One number only: the customer already says who it is.
     const pidio = variosNumeros && persona ? persona.telefono : null;
+    const entregaUsada = entrega;
     const autorizacionUsada = autAceptada.current;
     autAceptada.current = null;
     startTransition(async () => {
@@ -800,6 +813,10 @@ export function SalesScreen({
         if (pidio) {
           const rp = await ventaPidio(saleId, pidio);
           if (!rp.ok) toast.error(`Venta ok, pero no se guardó quién pidió: ${rp.error}`);
+        }
+        if (pideEntrega) {
+          const re = await ventaEntrega(saleId, entregaUsada);
+          if (!re.ok) toast.error(`Venta ok, pero no se guardó la entrega: ${re.error}`);
         }
         // Transfer proof rides AFTER the sale: its failure downgrades a toast,
         // never the charge.
@@ -1055,10 +1072,23 @@ export function SalesScreen({
             onChange={(c, p) => {
               setCustomer(c as PosCustomer);
               setPersona(p ?? null);
+              setEntrega({ entrega: "presencial" });
             }}
           />
           {faltaPersona && <p className="text-xs text-amber-800 dark:text-amber-300">Este cliente tiene varios números. Toca el cliente y elige quién pide.</p>}
           {!customer.is_system && <ResumenClienteChip customerId={customer.id} puedeLiberar={puedeLiberar} />}
+          {pideEntrega && (
+            <EntregaPicker
+              value={entrega}
+              onChange={setEntrega}
+              direccionFicha={customer.is_system ? null : (customer.direccion ?? null)}
+              recibeSugerido={
+                customer.is_system
+                  ? null
+                  : [persona?.nombre ?? customer.nombre, persona?.telefono ?? customer.telefono].filter(Boolean).join(" · ")
+              }
+            />
+          )}
           {mode === "prestamo" && (
             <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
               <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">Se registra como nota de crédito</p>

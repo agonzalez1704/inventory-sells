@@ -1,5 +1,6 @@
 "use client";
 
+import { SurtidoBloque } from "@/modules/surtido/SurtidoBloque";
 import { useEffect, useState } from "react";
 import { ArrowRightToLine, Camera, ChevronLeft, ChevronRight, History, Pencil, ShieldCheck, Undo2 } from "lucide-react";
 import { formatMXN } from "@/lib/money";
@@ -164,6 +165,7 @@ export function PanelVenta({
                 )}
               </div>
 
+              <SurtidoBloque saleId={v.id} s={v} />
               <dl>
                 <p className="mb-1.5 text-[15px] font-semibold">Detalle</p>
                 <Dato k="Cliente">{v.customer_name || "—"}</Dato>

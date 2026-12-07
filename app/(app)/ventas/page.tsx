@@ -1,4 +1,5 @@
 import { MARCA } from "@/lib/marca";
+import { SURTIDO_COLS, conSurtido } from "@/modules/surtido/info";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { getPermisos, getProfile, requirePagePermiso } from "@/lib/auth/profile";
@@ -63,7 +64,7 @@ export default async function VentasPage({
   // pidio_*: who inside the customer ordered. The columns only exist in Ruli.
   const SELECT_VENTA =
     MARCA.id === "ruli"
-      ? "id, total_cents, payment_method, customer_name, pidio_nombre, pidio_telefono, canal, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))"
+      ? `id, total_cents, payment_method, customer_name, pidio_nombre, pidio_telefono, canal, ${SURTIDO_COLS}, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))`
       : "id, total_cents, payment_method, customer_name, canal, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))";
 
   // A sale belongs to the day its money landed. Direct sales land when they
@@ -113,7 +114,7 @@ export default async function VentasPage({
   );
   const sales = (salesData as unknown as SaleWithItems[])
     .map((s) => ({
-      ...s,
+      ...(MARCA.id === "ruli" ? conSurtido(s, (id) => sellerName.get(id), userId) : s),
       vendedor: (s.sold_by ? sellerName.get(s.sold_by) : null) ?? null,
     }))
     .sort((a, b) =>
@@ -174,7 +175,10 @@ export default async function VentasPage({
     if (esVisible) {
       const s = one as unknown as SaleWithItems;
       lista = [
-        { ...s, vendedor: (s.sold_by ? sellerName.get(s.sold_by) : null) ?? null },
+        {
+          ...(MARCA.id === "ruli" ? conSurtido(s, (id) => sellerName.get(id), userId) : s),
+          vendedor: (s.sold_by ? sellerName.get(s.sold_by) : null) ?? null,
+        },
         ...netSales,
       ];
     }
