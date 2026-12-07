@@ -50,13 +50,17 @@ const correo = (u: UsuarioClerk) =>
 
 async function usuarios() {
   const dev = process.env.CLERK_DEV_SECRET_KEY ?? "";
-  const prod = process.env.CLERK_PROD_SECRET_KEY ?? "";
+  const prod = process.env.CLERK_PROD_SECRET_KEY ?? process.env.CLERK_RULI_SECRET_KEY ?? "";
+  // Without the development key, the users can come from a JSON export (--origen=archivo.json).
+  const archivoOrigen = flags.find((f) => f.startsWith("--origen="))?.slice("--origen=".length);
   // Swapped keys would copy production into development: refuse.
-  if (!dev.startsWith("sk_test_") || !prod.startsWith("sk_live_"))
-    throw new Error("CLERK_DEV_SECRET_KEY debe ser sk_test_… y CLERK_PROD_SECRET_KEY sk_live_…");
+  if ((!archivoOrigen && !dev.startsWith("sk_test_")) || !prod.startsWith("sk_live_"))
+    throw new Error("Falta CLERK_DEV_SECRET_KEY (sk_test_…) o --origen=, y CLERK_PROD_SECRET_KEY (sk_live_…)");
   const crear = tiene("--crear");
 
-  const origen = await clerk<UsuarioClerk[]>(dev, "/users?limit=500&order_by=created_at");
+  const origen = archivoOrigen
+    ? (JSON.parse(readFileSync(archivoOrigen, "utf8")) as UsuarioClerk[])
+    : await clerk<UsuarioClerk[]>(dev, "/users?limit=500&order_by=created_at");
   const mapa: Fila[] = [];
   for (const u of origen) {
     const email = correo(u);
@@ -117,6 +121,7 @@ BEGIN
     JOIN information_schema.tables tab USING (table_schema, table_name)
     WHERE col.table_schema = 'public' AND tab.table_type = 'BASE TABLE'
       AND col.data_type IN ('text', 'character varying')
+      AND col.is_generated = 'NEVER' -- generated columns follow their source column
     ORDER BY 1, 2
   LOOP
     EXECUTE format('UPDATE public.%I x SET %I = m.nuevo FROM mapa m WHERE x.%I = m.viejo', c.t, c.k, c.k);

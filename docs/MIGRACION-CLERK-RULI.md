@@ -1,6 +1,6 @@
 # Ruli: pasar de Clerk development a Clerk production
 
-Estado al 2026-12-07. Nada de esto se ha ejecutado.
+Ejecutado el 2026-12-07: Ruli ya usa Clerk producción. Este documento queda como registro y para la reversa.
 
 ## Por qué
 
