@@ -63,7 +63,14 @@ const GRUPOS: {
     label: "Operación",
     links: [
       { href: "/pos", label: "POS", icon: ScanBarcode, permiso: "pos_vender" },
-      { href: "/ventas", label: "Ventas", icon: ShoppingCart, permiso: "pos_vender" },
+      // Ruli: "Ventas" is what each seller sold; the old screen (money that
+      // came in) is "Caja", for who handles returns and the register.
+      ...(MARCA.id === "ruli"
+        ? [
+            { href: "/mis-ventas", label: "Ventas", icon: ShoppingCart, permiso: "pos_vender" as const },
+            { href: "/ventas", label: "Caja", icon: Banknote, permiso: "devoluciones" as const },
+          ]
+        : [{ href: "/ventas", label: "Ventas", icon: ShoppingCart, permiso: "pos_vender" as const }]),
       { href: "/cotizaciones", label: "Cotizaciones", icon: FileText, permiso: "cotizar" },
       { href: "/pedidos", label: "Pedidos", icon: Package, permiso: "surtir" },
       { href: "/surtido", label: "Por surtir", icon: ClipboardList, permiso: "surtir" },
@@ -92,7 +99,7 @@ const GRUPOS: {
   {
     label: "Finanzas",
     links: [
-      { href: "/caja", label: "Caja", icon: Calculator, permiso: "corte_ver", alterno: { permiso: "caja_cuadre", href: "/caja/cuadre" } },
+      { href: "/caja", label: MARCA.id === "ruli" ? "Corte" : "Caja", icon: Calculator, permiso: "corte_ver", alterno: { permiso: "caja_cuadre", href: "/caja/cuadre" } },
       { href: "/movimientos", label: "Movimientos", icon: Banknote, permiso: "caja_movimientos" },
       { href: "/reportes", label: "Reportes", icon: BarChart3, permiso: "corte_ver" },
       { href: "/asistente", label: "Asistente", icon: Sparkles, permiso: "ventas_ver" },

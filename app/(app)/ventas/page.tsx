@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { MARCA } from "@/lib/marca";
 import { SURTIDO_COLS, conSurtido } from "@/modules/surtido/info";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
@@ -44,6 +45,10 @@ export default async function VentasPage({
   // permiso that already means "read sales beyond your own" everywhere else
   // (ventas_ver); admin_total passes as always.
   const perms = await getPermisos(userId);
+  // Ruli: this screen is "Caja" (money that came in), not for sellers; their
+  // sales live in /mis-ventas — old links and pushes land there.
+  if (MARCA.id === "ruli" && !perms.has("admin_total") && !perms.has("devoluciones"))
+    redirect(`/mis-ventas${abrirId ? `?venta=${abrirId}` : ""}`);
   const veTodas = perms.has("admin_total") || perms.has("ventas_ver");
 
   const insforge = await createInsForgeServerClient();
