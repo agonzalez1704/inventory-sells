@@ -4,6 +4,7 @@ import { auth } from "@clerk/nextjs/server";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { assertPermiso } from "@/lib/auth/profile";
+import { PERMISO_CONTEOS } from "@/lib/permissions";
 import { attempt, type ActionResult } from "@/lib/errors";
 import type { MotivoAjuste } from "@/modules/inventory/panel-actions";
 
@@ -176,7 +177,7 @@ export async function contarItem(
   contado: number | null,
 ): Promise<ActionResult<{ esperado: number }>> {
   return attempt("contarItem", async () => {
-    await assertPermiso("inventario_ver");
+    await assertPermiso(PERMISO_CONTEOS);
     if (contado !== null && (!Number.isInteger(contado) || contado < 0)) {
       throw new Error("La cantidad no puede ser negativa");
     }

@@ -38,7 +38,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
-import type { Permiso } from "@/lib/permissions";
+import { PERMISO_CONTEOS, type Permiso } from "@/lib/permissions";
 import { Logo } from "@/components/logo";
 import { AsesorNavBadge } from "@/components/asesor-nav-badge";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -71,7 +71,8 @@ const GRUPOS: {
       ...(MARCA.id === "ruli" ? [{ href: "/entregas", label: "Mis entregas", icon: Truck, permiso: "repartir" as const }] : []),
       { href: "/requisiciones", label: "Requisiciones", icon: ClipboardCheck, permiso: "abastecer" },
       { href: "/fiados", label: "Notas de crédito", icon: HandCoins, permiso: "pos_vender" },
-      { href: "/adelantos", label: "Adelantos", icon: Wallet, permiso: "pos_vender" },
+      // Ruli turned layaway off.
+      ...(MARCA.id === "ruli" ? [] : [{ href: "/adelantos", label: "Adelantos", icon: Wallet, permiso: "pos_vender" as const }]),
       { href: "/asesor", label: "Asesor", icon: Headset, permiso: "pos_vender" },
     ],
   },
@@ -81,7 +82,7 @@ const GRUPOS: {
       { href: "/inventario", label: "Inventario", icon: Boxes, permiso: "inventario_ver" },
       { href: "/catalogo", label: "Catálogo", icon: Library, permiso: "inventario_ver" },
       { href: "/traspasos", label: "Traspasos", icon: ArrowLeftRight, permiso: "inventario_gestionar" },
-      { href: "/conteos", label: "Conteos", icon: ClipboardList, permiso: "inventario_ver" },
+      { href: "/conteos", label: "Conteos", icon: ClipboardList, permiso: PERMISO_CONTEOS },
       { href: "/proveedores", label: "Proveedores", icon: Truck, permiso: "abastecer" },
       { href: "/compras", label: "Compras", icon: ShoppingBag, permiso: "abastecer" },
       { href: "/garantias", label: "Garantías", icon: ShieldAlert, permiso: "inventario_gestionar" },

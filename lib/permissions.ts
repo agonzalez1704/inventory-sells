@@ -6,6 +6,8 @@
 // doesn't honor. Adding a capability means adding a key here AND the check that
 // reads it.
 
+import { MARCA } from "./marca";
+
 export const PERMISOS = [
   "admin_total",
   "pos_vender",
@@ -87,3 +89,6 @@ export const CATALOGO_PERMISOS: {
 export const LABEL_PERMISO: Record<Permiso, string> = Object.fromEntries(
   CATALOGO_PERMISOS.flatMap((g) => g.permisos.map((p) => [p.key, p.label])),
 ) as Record<Permiso, string>;
+
+/** Who may see and capture physical counts. Ruli keeps them away from sellers. */
+export const PERMISO_CONTEOS: Permiso = MARCA.id === "ruli" ? "inventario_gestionar" : "inventario_ver";

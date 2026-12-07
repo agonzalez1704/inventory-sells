@@ -1,10 +1,11 @@
+import { PERMISO_CONTEOS } from "@/lib/permissions";
 import { getPermisos, requirePagePermiso } from "@/lib/auth/profile";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { listarConteos } from "@/modules/conteos/actions";
 import { ConteosView } from "@/modules/conteos/ConteosView";
 
 export default async function ConteosPage() {
-  const userId = await requirePagePermiso("inventario_ver", "/inventario");
+  const userId = await requirePagePermiso(PERMISO_CONTEOS, "/inventario");
   const perms = await getPermisos(userId);
   const puedeAbrir = perms.has("admin_total") || perms.has("inventario_gestionar");
 

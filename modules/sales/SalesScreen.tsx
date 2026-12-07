@@ -329,7 +329,10 @@ export function SalesScreen({
   inventarios = {},
   reglas = SIN_REGLAS,
   pideEntrega = false,
+  apartar = true,
 }: {
+  /** Layaway with an advance ("Apartar"). Ruli turned it off. */
+  apartar?: boolean;
   /** Ruli: every sale and note says presencial or a domicilio. */
   pideEntrega?: boolean;
   /** Prices by customer type (Ruli). */
@@ -785,7 +788,7 @@ export function SalesScreen({
     const ticketBase = {
       items: lines.map((l) => {
         const u = unit(l.product.id, l.product.price_cents);
-        return { nombre: l.product.name, qty: l.qty, precioUnit: u, total: u * l.qty };
+        return { nombre: l.product.name, sku: l.product.sku, qty: l.qty, precioUnit: u, total: u * l.qty };
       }),
       total,
       metodoPago: esFiado ? null : pm,
@@ -1212,9 +1215,11 @@ export function SalesScreen({
               <FileText className="h-4 w-4 shrink-0" /> <span className="truncate">Cotizar</span>
             </Button>
           )}
-          <Button variant="secondary" className="h-10 min-w-0 flex-1 px-2" onClick={() => setApartarOpen(true)} disabled={!lines.length || mode === "prestamo"}>
-            <Wallet className="h-4 w-4 shrink-0" /> <span className="truncate">Apartar</span>
-          </Button>
+          {apartar && (
+            <Button variant="secondary" className="h-10 min-w-0 flex-1 px-2" onClick={() => setApartarOpen(true)} disabled={!lines.length || mode === "prestamo"}>
+              <Wallet className="h-4 w-4 shrink-0" /> <span className="truncate">Apartar</span>
+            </Button>
+          )}
           {piezaFuera && (
             <Button variant="secondary" className="h-10 min-w-0 flex-1 px-2" onClick={() => setPiezaFueraOpen(true)} title="Comprar al vecino con efectivo del cajón">
               <Store className="h-4 w-4 shrink-0" /> <span className="truncate">De fuera</span>
@@ -1254,7 +1259,7 @@ export function SalesScreen({
         </div>
       </div>
 
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-5">
+      <div className="lg:pr-[380px]">
         <div>
           {porVehiculo && (
             <div className="mb-3 flex items-center gap-2.5">
@@ -1486,9 +1491,9 @@ export function SalesScreen({
           )}
         </div>
 
-        {/* overflow-visible: the customer picker's dropdown opens upward and
-            a clip would eat its search box. */}
-        <aside className="hidden max-h-[calc(100dvh-2rem)] flex-col rounded-2xl border border-border bg-background shadow-xs lg:sticky lg:top-4 lg:flex">
+        {/* Pinned to the right edge, full height: the order scrolls on its own
+            while total and buttons stay at the bottom. Under the top bar below xl. */}
+        <aside className="fixed top-14 right-0 bottom-0 z-20 hidden w-[380px] flex-col border-l border-border bg-background lg:flex xl:top-0">
           {orden}
         </aside>
       </div>

@@ -234,6 +234,7 @@ function Ticket({ v, tienda }: { v: VentaLista; tienda: TicketTienda }) {
         fecha: v.created_at,
         items: v.sale_items.map((it) => ({
           nombre: it.products?.name ?? "Producto eliminado",
+          sku: it.products?.sku ?? null,
           qty: it.qty,
           precioUnit: it.unit_price_cents,
           total: it.unit_price_cents * it.qty,

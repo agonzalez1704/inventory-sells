@@ -1,5 +1,6 @@
 "use server";
 
+import { MARCA } from "@/lib/marca";
 import { auth } from "@clerk/nextjs/server";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { insforgeAdmin } from "@/lib/insforge/admin";
@@ -63,7 +64,8 @@ export async function crearCotizacion(
       p_customer_id: customerId,
       p_canal: canal,
       p_vendedor_id: vendedorId,
-      p_vigencia_dias: 7,
+      // Ruli keeps quotes one day at most.
+      p_vigencia_dias: MARCA.id === "ruli" ? 1 : 7,
       p_notas: notas || null,
       p_estado: estado,
     });

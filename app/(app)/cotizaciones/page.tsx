@@ -1,4 +1,5 @@
 import { auth } from "@clerk/nextjs/server";
+import { MARCA } from "@/lib/marca";
 import { redirect } from "next/navigation";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { getPermisos } from "@/lib/auth/profile";
@@ -47,7 +48,16 @@ export default async function CotizacionesPage() {
     pedir_antes: string | null;
     forma_entrega: "recoger" | "envio" | null;
     inventories: { name: string } | null;
-  }[]).map(
+  }[])
+    // Ruli keeps no stale quotes on screen: an open one past its day is gone
+    // (still in the database). Accepted and converted ones stay.
+    .filter(
+      (c) =>
+        MARCA.id !== "ruli" ||
+        !["borrador", "pendiente", "cancelada"].includes(c.estado) ||
+        (!!c.expires_at && new Date(c.expires_at) > new Date()),
+    )
+    .map(
     (c): CotizacionRow => ({
       id: c.id,
       folio: c.folio,

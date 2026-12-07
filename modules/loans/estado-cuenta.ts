@@ -32,6 +32,7 @@ export function ticketDeNota(l: Loan, pie: PieNota): TicketData {
       .filter((it) => it.products)
       .map((it) => ({
         nombre: it.products?.name ?? "Producto",
+        sku: it.products?.sku ?? null,
         qty: it.qty,
         precioUnit: Math.round(l.total_cents / Math.max(1, l.sale_items.reduce((s, i) => s + i.qty, 0))),
         total: 0,

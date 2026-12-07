@@ -1,4 +1,5 @@
 import "server-only";
+import { MARCA } from "@/lib/marca";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 
 // The conversation's live quotes, one per almacén: Mostrador's goes out today,
@@ -145,10 +146,10 @@ export async function agregarACotizacion(
     const row = rows[0];
     if (!row?.id) return { error: "no se pudo agregar" };
     // An open quote lives as long as it keeps being used: each addition gives
-    // it another week before its link reads "vencida".
+    // it another week (a day in Ruli) before its link reads "vencida".
     await insforgeAdmin.database
       .from("cotizaciones")
-      .update({ expires_at: new Date(Date.now() + 7 * 86_400_000).toISOString() })
+      .update({ expires_at: new Date(Date.now() + (MARCA.id === "ruli" ? 1 : 7) * 86_400_000).toISOString() })
       .in("id", rows.map((r) => r.id));
     return {
       folio: row.folio,

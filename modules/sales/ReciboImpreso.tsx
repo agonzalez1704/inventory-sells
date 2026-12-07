@@ -123,8 +123,11 @@ export function ReciboImpreso({
             <p className="my-2 border-t border-dashed border-neutral-300" />
             {ticket.items.map((it, i) => (
               <p key={i} className="flex justify-between gap-2">
-                <span className="min-w-0 flex-1 truncate">
-                  {it.qty}× {it.nombre}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">
+                    {it.qty}× {it.nombre}
+                  </span>
+                  {it.sku && <span className="block text-[11px] text-neutral-500">{it.sku}</span>}
                 </span>
                 <span className="shrink-0 tabular-nums">{formatMXN(it.total)}</span>
               </p>

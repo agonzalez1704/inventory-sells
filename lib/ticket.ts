@@ -5,6 +5,7 @@ import { MARCA } from "@/lib/marca";
 // A receipt to print on the Hostech HT-100 (80mm thermal, ~48 mono chars).
 export type TicketItem = {
   nombre: string;
+  sku?: string | null;
   qty: number;
   precioUnit: number; // cents
   total: number; // cents
@@ -77,8 +78,8 @@ export function buildTicketHTML(d: TicketData): string {
   const filas = d.items
     .map((it) => {
       const sub = formatMXN(it.total);
-      const unit =
-        it.qty > 1 ? `<div class="unit">${it.qty} × ${formatMXN(it.precioUnit)}</div>` : "";
+      const det = [it.sku ? esc(it.sku) : "", it.qty > 1 ? `${it.qty} × ${formatMXN(it.precioUnit)}` : ""].filter(Boolean).join(" · ");
+      const unit = det ? `<div class="unit">${det}</div>` : "";
       return `<div class="item">
         <div class="row"><span class="name">${esc(it.nombre)}</span><span class="amt">${sub}</span></div>
         ${unit}

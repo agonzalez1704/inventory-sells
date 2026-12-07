@@ -139,6 +139,7 @@ export default async function PosPage() {
       puedeLiberar={puedeLiberar}
       pideAutorizacion={pideAutorizacion}
       pideEntrega={MARCA.id === "ruli"}
+      apartar={MARCA.id !== "ruli"}
       puedeCotizar={puedeCotizar}
       garantia={terminosGarantia(tienda)}
       encabezado={encabezadoTicket(tienda)}

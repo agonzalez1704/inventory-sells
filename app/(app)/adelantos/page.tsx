@@ -1,4 +1,6 @@
+import { notFound } from "next/navigation";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
+import { MARCA } from "@/lib/marca";
 import {
   AdelantosView,
   type Adelanto,
@@ -19,6 +21,8 @@ type Row = {
 };
 
 export default async function AdelantosPage() {
+  // Ruli turned layaway off.
+  if (MARCA.id === "ruli") notFound();
   const insforge = await createInsForgeServerClient();
   const [{ data, error }] = await Promise.all([
       insforge.database
