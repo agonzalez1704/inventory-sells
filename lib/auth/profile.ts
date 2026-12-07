@@ -150,17 +150,19 @@ export async function ensureProfile(
   // Invited role (by email) wins over the default.
   let roleSlug: string | null = null;
   let inviteEmail: string | null = null;
+  let alias: string | null = null;
   const e = email?.trim().toLowerCase() || null;
   if (e) {
     const { data: inv } = await insforgeAdmin.database
       .from("user_invites")
-      .select("role_slug, status")
+      .select("*") // alias exists only where migrated (Ruli first)
       .eq("email", e)
       .maybeSingle();
-    const row = inv as { role_slug: string; status: string } | null;
+    const row = inv as { role_slug: string; status: string; alias?: string | null } | null;
     if (row && row.status !== "revoked") {
       roleSlug = row.role_slug;
       inviteEmail = e;
+      alias = row.alias?.trim() || null;
     }
   }
 
@@ -184,7 +186,7 @@ export async function ensureProfile(
 
   const { data: created, error: insErr } = await insforgeAdmin.database
     .from("profiles")
-    .insert([{ id: userId, full_name: fullName ?? null, role, role_id: roleId }])
+    .insert([{ id: userId, full_name: alias ?? fullName ?? null, role, role_id: roleId }])
     .select("id, full_name, role")
     .maybeSingle();
   if (insErr) throw new Error(insErr.message ?? "profile create failed");

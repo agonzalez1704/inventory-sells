@@ -27,7 +27,7 @@ export default async function UsuariosPage() {
       .order("created_at", { ascending: true }),
     insforgeAdmin.database
       .from("user_invites")
-      .select("email, role_slug, status, created_at")
+      .select("*")
       .neq("status", "revoked")
       .order("created_at", { ascending: false }),
   ]);
@@ -40,9 +40,11 @@ export default async function UsuariosPage() {
     role_slug: string;
     status: string;
     created_at: string;
+    alias?: string | null;
   }[]).map(
     (i): InviteRow => ({
       email: i.email,
+      alias: i.alias ?? null,
       roleName: slugToName.get(i.role_slug) ?? i.role_slug,
       status: i.status,
       created_at: i.created_at,

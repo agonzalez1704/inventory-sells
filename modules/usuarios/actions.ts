@@ -150,7 +150,11 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // Invite an email with a preassigned role. Sends a Clerk invitation and records
 // the invite (which allow-lists the email + carries the role for first sign-in).
-export async function invitarUsuario(email: string, roleId: string): Promise<ActionResult<null>> {
+export async function invitarUsuario(
+  email: string,
+  roleId: string,
+  alias = "",
+): Promise<ActionResult<null>> {
   return attempt("invitarUsuario", async () => {
     const inviter = await requireGestionUsuarios();
     const e = email.trim().toLowerCase();
@@ -194,11 +198,26 @@ export async function invitarUsuario(email: string, roleId: string): Promise<Act
       invited_by: inviter,
       clerk_invitation_id: invitationId,
       status: "pending" as const,
+      // Only sent when typed: Fiable's database doesn't have the column yet.
+      ...(alias.trim() ? { alias: alias.trim().slice(0, 60) } : {}),
     };
     const { error } = prev
       ? await insforgeAdmin.database.from("user_invites").update(patch).eq("email", e)
       : await insforgeAdmin.database.from("user_invites").insert([{ email: e, ...patch }]);
     if (error) throw new Error(error.message ?? "No se pudo guardar la invitación");
+    return null;
+  });
+}
+
+// The name the business knows a person by. It is what sales, cuts and quotes
+// show, so the owner sets it, not the person's account.
+export async function renombrarUsuario(userId: string, nombre: string): Promise<ActionResult<null>> {
+  return attempt("renombrarUsuario", async () => {
+    await requireGestionUsuarios();
+    const n = nombre.trim().slice(0, 60);
+    if (n.length < 2) throw new Error("El nombre es muy corto");
+    const { error } = await insforgeAdmin.database.from("profiles").update({ full_name: n }).eq("id", userId);
+    if (error) throw new Error(error.message ?? "No se pudo renombrar");
     return null;
   });
 }

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
+import { MARCA } from "@/lib/marca";
 import { CATALOGO_PERMISOS, type Permiso } from "@/lib/permissions";
 import {
   cambiarRolUsuario,
@@ -20,6 +21,7 @@ import {
   eliminarRol,
   invitarUsuario,
   revocarInvitacion,
+  renombrarUsuario,
 } from "./actions";
 import { setSucursalesUsuario } from "@/modules/sucursales/actions";
 
@@ -40,6 +42,7 @@ export type UsuarioRow = {
 };
 export type InviteRow = {
   email: string;
+  alias?: string | null;
   roleName: string;
   status: string;
   created_at: string;
@@ -64,6 +67,7 @@ export function UsuariosView({
   const [editando, setEditando] = useState<RolRow | null>(null);
   const [creando, setCreando] = useState(false);
   const [invitando, setInvitando] = useState(false);
+  const [renombrando, setRenombrando] = useState<UsuarioRow | null>(null);
 
   async function revocar(email: string) {
     if (
@@ -153,6 +157,14 @@ export function UsuariosView({
                 <tr key={u.id} className="border-b border-border/60 last:border-0">
                   <td className="px-4 py-2.5">
                     <span className="font-medium">{u.full_name || "Sin nombre"}</span>
+                    <button
+                      onClick={() => setRenombrando(u)}
+                      className="ml-1 inline-flex cursor-pointer rounded p-1 align-middle text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                      aria-label={`Cambiar alias de ${u.full_name || u.email || "usuario"}`}
+                      title="Cambiar alias"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </button>
                     <span className="ml-2 text-xs text-muted-foreground">{u.email ?? "Sin correo"}</span>
                   </td>
                   <td className="px-4 py-2.5">
@@ -199,7 +211,10 @@ export function UsuariosView({
               {invitaciones.map((i) => (
                 <div key={i.email} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                   <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">{i.email}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {i.alias && <span className="mr-2 font-medium">{i.alias}</span>}
+                    <span className={i.alias ? "text-muted-foreground" : undefined}>{i.email}</span>
+                  </span>
                   <Badge tone="neutral">{i.roleName}</Badge>
                   <Badge tone={i.status === "accepted" ? "success" : "warning"}>
                     {i.status === "accepted" ? "Aceptada" : "Pendiente"}
@@ -287,6 +302,7 @@ export function UsuariosView({
       )}
 
       {invitando && <InvitarModal roles={roles} onClose={() => setInvitando(false)} />}
+      {renombrando && <AliasModal usuario={renombrando} onClose={() => setRenombrando(null)} />}
     </section>
   );
 }
@@ -295,13 +311,14 @@ function InvitarModal({ roles, onClose }: { roles: RolRow[]; onClose: () => void
   const router = useRouter();
   const [pending, start] = useTransition();
   const [email, setEmail] = useState("");
+  const [alias, setAlias] = useState("");
   // Default to the first non-admin role (usually Vendedor).
   const noAdmin = roles.filter((r) => !r.permisos.includes("admin_total"));
   const [roleId, setRoleId] = useState((noAdmin[0] ?? roles[0])?.id ?? "");
 
   function enviar() {
     start(async () => {
-      const r = await invitarUsuario(email, roleId);
+      const r = await invitarUsuario(email, roleId, alias);
       if (!r.ok) {
         toast.error(r.error);
         return;
@@ -325,6 +342,14 @@ function InvitarModal({ roles, onClose }: { roles: RolRow[]; onClose: () => void
             autoFocus
           />
         </div>
+        {/* Fiable's database gets the column when its migrations run. */}
+        {MARCA.id === "ruli" && (
+          <div>
+            <label className="mb-1 block text-sm font-medium">Alias</label>
+            <Input value={alias} onChange={(e) => setAlias(e.target.value)} placeholder="Pepe mostrador" maxLength={60} />
+            <p className="mt-1 text-xs text-muted-foreground">Así aparece en ventas, cortes y cotizaciones.</p>
+          </div>
+        )}
         <div>
           <span className="mb-1 block text-sm font-medium">Rol</span>
           <Select
@@ -521,5 +546,52 @@ function SucursalesDeUsuario({
         </label>
       ))}
     </div>
+  );
+}
+
+function AliasModal({ usuario, onClose }: { usuario: UsuarioRow; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [nombre, setNombre] = useState(usuario.full_name ?? "");
+
+  function guardar() {
+    start(async () => {
+      const r = await renombrarUsuario(usuario.id, nombre);
+      if (!r.ok) {
+        toast.error(r.error);
+        return;
+      }
+      toast.success("Alias guardado");
+      onClose();
+      router.refresh();
+    });
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Cambiar alias">
+      <form
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          guardar();
+        }}
+      >
+        <div>
+          <label className="mb-1 block text-sm font-medium">Alias</label>
+          <Input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={60} autoFocus />
+          <p className="mt-1 text-xs text-muted-foreground">
+            {usuario.email ?? "Sin correo"} · así aparece en ventas, cortes y cotizaciones.
+          </p>
+        </div>
+        <div className="flex justify-end gap-2 pt-1">
+          <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
+            Cancelar
+          </Button>
+          <Button type="submit" loading={pending} disabled={nombre.trim().length < 2}>
+            Guardar
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
