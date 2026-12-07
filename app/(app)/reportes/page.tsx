@@ -94,7 +94,8 @@ export default async function ReportesPage() {
 
   const sales = [
     ...((directasData ?? []) as unknown as MonthSale[]),
-    ...((liquidadasData ?? []) as unknown as MonthSale[]),
+    // A settled note with no items is a saldo inicial: debt from before the system, not a sale.
+    ...((liquidadasData ?? []) as unknown as MonthSale[]).filter((s) => s.sale_items?.length),
   ];
   const pending = (pendingData ?? []) as { total_cents: number }[];
   const products = (productData ?? []) as { quantity: number }[];

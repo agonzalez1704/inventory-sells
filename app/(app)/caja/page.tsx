@@ -104,7 +104,7 @@ export default async function CajaPage({
     // prorated per abono.
     insforge.database
       .from("sales")
-      .select("id, sold_by, settled_at")
+      .select("id, sold_by, settled_at, sale_items(qty)")
       .eq("status", "completed")
       .gte("settled_at", startISO)
       .lt("settled_at", endISO),
@@ -165,7 +165,8 @@ export default async function CajaPage({
   const invAparte = new Set(invRows.filter((i) => i.corte_aparte).map((i) => i.id));
 
   let directasV = (directas ?? []) as unknown as VentaRow[];
-  let fiadosComp2 = (fiadosComp ?? []) as { id: string; sold_by: string | null; settled_at: string }[];
+  // A settled note with no items is a saldo inicial: debt from before the system, not a sale.
+  let fiadosComp2 = ((fiadosComp ?? []) as { id: string; sold_by: string | null; settled_at: string; sale_items: unknown[] }[]).filter((f) => f.sale_items?.length);
   // Deposits travel in the gastos table (cash leaves the drawer) but are not
   // expenses: split them off here so every total below stays honest.
   type GastoRow = Gasto & { cuenta_id: string | null; referencia: string | null; comprobante_key: string | null; cuentas_negocio: { id: string; banco: string; alias: string } | { id: string; banco: string; alias: string }[] | null };

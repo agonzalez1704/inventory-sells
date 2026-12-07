@@ -61,7 +61,8 @@ async function ventasRango(rango: Rango, atras: number): Promise<VentaFila[]> {
     DB.from("sales").select(sel).eq("status", "completed").is("settled_at", null).gte("created_at", desde).lt("created_at", hasta),
     DB.from("sales").select(sel).eq("status", "completed").gte("settled_at", desde).lt("settled_at", hasta),
   ]);
-  return [...((directas ?? []) as unknown as VentaFila[]), ...((cobradas ?? []) as unknown as VentaFila[])];
+  // A settled note with no items is a saldo inicial: debt from before the system, not a sale.
+  return [...((directas ?? []) as unknown as VentaFila[]), ...((cobradas ?? []) as unknown as VentaFila[]).filter((s) => s.sale_items?.length)];
 }
 
 async function nombresVendedores(ids: string[]): Promise<Map<string, string>> {

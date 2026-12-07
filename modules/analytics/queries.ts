@@ -357,7 +357,8 @@ async function ventasEnRango(startISO: string, endISO: string): Promise<VentaAgg
   ]);
   return [
     ...((directas ?? []) as unknown as VentaAgg[]),
-    ...((cobrados ?? []) as unknown as VentaAgg[]),
+    // A settled note with no items is a saldo inicial: debt from before the system, not a sale.
+    ...((cobrados ?? []) as unknown as VentaAgg[]).filter((s) => s.sale_items?.length),
   ];
 }
 

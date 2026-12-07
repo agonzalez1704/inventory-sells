@@ -34,6 +34,7 @@ import { ResumenClienteChip } from "./ResumenClienteChip";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   crearCliente,
+  type SaldoInicial,
   editarCliente,
   fusionarClientes,
   archivarCliente,
@@ -50,6 +51,14 @@ import { customerInputSchema, erroresPorCampo, entero, decimal, pesosACentavos }
 // Refaccionaria Ruli asked for these (customer number, delivery, who pays,
 // how they pay, manual block). Fiable keeps its shorter form.
 const RULI = MARCA.id === "ruli";
+
+/** Today in Mexico City as yyyy-mm-dd, the format of <input type="date">. */
+const hoyMX = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+const sumarDias = (fecha: string, dias: number) => {
+  const d = new Date(`${fecha}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+};
 
 const FORMAS: [FormaPago, string][] = [
   ["contado", "Contado"],
@@ -439,6 +448,16 @@ function ClienteModal({
   const [inventoryId, setInventoryId] = useState(cliente?.inventory_id ?? "");
   const [formaPago, setFormaPago] = useState<FormaPago | "">(cliente?.forma_pago ?? "");
   const [bloqueo, setBloqueo] = useState(cliente?.bloqueo_motivo ?? "");
+  // Debt the customer already carries (Ruli, new customers only).
+  const [deuda, setDeuda] = useState("");
+  const [deudaFecha, setDeudaFecha] = useState(hoyMX);
+  const [deudaVence, setDeudaVence] = useState<string | null>(null); // null = fecha + plazo
+  const [deudaNota, setDeudaNota] = useState("");
+  const venceAuto = (() => {
+    const d = entero(creditoDias);
+    return d != null && !Number.isNaN(d) && deudaFecha ? sumarDias(deudaFecha, d) : "";
+  })();
+  const vence = deudaVence ?? venceAuto;
   // Field → message from the schema; cleared field by field as it is edited.
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
@@ -480,6 +499,15 @@ function ClienteModal({
     }
     setErrores({});
 
+    let saldo: SaldoInicial | null = null;
+    if (!esEdit && deuda.trim()) {
+      const monto = pesosACentavos(deuda);
+      if (!monto || Number.isNaN(monto)) return toast.error("El monto de la deuda es inválido");
+      if (!deudaFecha || deudaFecha > hoyMX()) return toast.error("La fecha de la deuda no puede ser futura");
+      if (vence && vence < deudaFecha) return toast.error("El vencimiento no puede ser antes de la fecha de la deuda");
+      saldo = { monto_cents: monto, fecha: deudaFecha, vence: vence || null, nota: deudaNota.trim() || null };
+    }
+
     // A typed-but-not-added extra phone must be valid or explicitly cleared —
     // silently dropping it is how numbers get lost.
     const extraPendiente = telExtra.trim();
@@ -493,7 +521,7 @@ function ClienteModal({
           if (extraPendiente)
             await agregarTelefono(cliente!.id, extraPendiente, etiquetaExtra || null);
         } else {
-          unwrap(await crearCliente(payload));
+          unwrap(await crearCliente(payload, saldo));
         }
         toast.success(esEdit ? "Cliente actualizado" : "Cliente registrado");
         onClose();
@@ -659,6 +687,29 @@ function ClienteModal({
               {err("ubicacion")}
             </label>
           </>
+        )}
+        {RULI && !esEdit && (
+          <fieldset className="space-y-2 rounded-xl border border-border p-3">
+            <legend className="px-1 text-xs font-medium text-muted-foreground">Deuda de inicio (opcional)</legend>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">Monto que debe $</span>
+                <Input value={deuda} onChange={(e) => setDeuda(e.target.value)} inputMode="decimal" placeholder="Sin deuda" />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">Fecha de la deuda</span>
+                <Input type="date" value={deudaFecha} max={hoyMX()} onChange={(e) => setDeudaFecha(e.target.value)} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">Vence</span>
+                <Input type="date" value={vence} min={deudaFecha} onChange={(e) => setDeudaVence(e.target.value)} />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-muted-foreground">Nota</span>
+                <Input value={deudaNota} onChange={(e) => setDeudaNota(e.target.value)} placeholder="Saldo de libreta" />
+              </label>
+            </div>
+          </fieldset>
         )}
         {isAdmin && (
           <label className="block">

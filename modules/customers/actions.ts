@@ -200,7 +200,13 @@ function mensajeGuardar(msg: string | undefined, fallback: string): string {
   return msg || fallback;
 }
 
-export async function crearCliente(input: CustomerInput): Promise<ActionResult<{ id: string }>> {
+/** Debt the customer already carries when registered (Ruli's paper notebook). */
+export type SaldoInicial = { monto_cents: number; fecha: string; vence: string | null; nota: string | null };
+
+export async function crearCliente(
+  input: CustomerInput,
+  saldo?: SaldoInicial | null,
+): Promise<ActionResult<{ id: string }>> {
   return attempt("crearCliente", async () => {
     const { userId } = await auth();
     if (!userId) throw new Error("No autenticado");
@@ -213,7 +219,18 @@ export async function crearCliente(input: CustomerInput): Promise<ActionResult<{
       .single();
 
     if (error) throw new Error(mensajeGuardar(error.message, "Error al crear el cliente"));
-    return { id: (data as { id: string }).id };
+    const id = (data as { id: string }).id;
+    if (saldo) {
+      const { error: e2 } = await insforge.database.rpc("registrar_saldo_inicial", {
+        p_customer_id: id,
+        p_monto_cents: saldo.monto_cents,
+        p_fecha: saldo.fecha,
+        p_vence: saldo.vence,
+        p_nota: saldo.nota,
+      });
+      if (e2) throw new Error(`Cliente registrado, pero la deuda no se guardó: ${e2.message}`);
+    }
+    return { id };
   });
 }
 
