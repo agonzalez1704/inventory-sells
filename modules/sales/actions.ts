@@ -138,6 +138,8 @@ export type EntregaVenta = {
   direccion?: string | null;
   recibe?: string | null;
   ruta?: "ruta" | "expres" | null;
+  /** A credit note a domicilio that the repartidor collects on delivery. */
+  cobra?: boolean;
 };
 
 // How it leaves the shop (Ruli). A credit note, or anything sent a domicilio,
@@ -152,6 +154,7 @@ export async function ventaEntrega(saleId: string, e: EntregaVenta): Promise<Act
       p_direccion: e.direccion ?? null,
       p_recibe: e.recibe ?? null,
       p_ruta: e.ruta ?? null,
+      p_cobra: !!e.cobra,
     });
     if (error) throw new Error(error.message ?? "No se guardó la entrega");
     if (data === true) after(() => notifySurtidoNuevo(saleId, userId));

@@ -9,6 +9,8 @@ export type SurtidoInfo = {
   entrega_direccion?: string | null;
   entrega_recibe?: string | null;
   entrega_ruta?: "ruta" | "expres" | null;
+  /** The repartidor collects it on delivery. */
+  cobro_al_entregar?: boolean | null;
   surtido_estado?: "por_tomar" | "surtiendo" | "surtida" | null;
   surtido_desde?: string | null;
   /** Names, resolved by the page. */
@@ -22,7 +24,7 @@ export type SurtidoInfo = {
 
 /** The raw columns a page selects to fill SurtidoInfo (plus canal, which pages already read). */
 export const SURTIDO_COLS =
-  "qr_token, entrega, entrega_direccion, entrega_recibe, entrega_ruta, surtido_estado, surtido_desde, surtidor_id, surtida_por";
+  "qr_token, entrega, entrega_direccion, entrega_recibe, entrega_ruta, cobro_al_entregar, surtido_estado, surtido_desde, surtidor_id, surtida_por";
 
 /** Fill the names and flags from the raw row. */
 export function conSurtido<T extends { sold_by?: string | null; surtidor_id?: string | null; surtida_por?: string | null }>(

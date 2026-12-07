@@ -15,11 +15,14 @@ export function EntregaPicker({
   onChange,
   direccionFicha,
   recibeSugerido,
+  cobrable = false,
 }: {
   value: EntregaVenta;
   onChange: (e: EntregaVenta) => void;
   direccionFicha: string | null;
   recibeSugerido: string | null;
+  /** A credit note: it may instead be paid to the repartidor on delivery. */
+  cobrable?: boolean;
 }) {
   const domicilio = value.entrega === "domicilio";
   const opcion = (activa: boolean) =>
@@ -92,6 +95,20 @@ export function EntregaPicker({
               </button>
             ))}
           </div>
+          {cobrable && (
+            <label className="flex cursor-pointer items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!value.cobra}
+                onChange={(e) => onChange({ ...value, cobra: e.target.checked })}
+                className="h-4 w-4 accent-foreground"
+              />
+              <span>
+                <span className="font-medium">Cobra el repartidor al entregar</span>
+                <span className="block text-xs text-muted-foreground">Marca la forma de pago al entregar</span>
+              </span>
+            </label>
+          )}
         </div>
       )}
     </div>

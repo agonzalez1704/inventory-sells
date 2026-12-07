@@ -801,7 +801,7 @@ export function SalesScreen({
 
     // One number only: the customer already says who it is.
     const pidio = variosNumeros && persona ? persona.telefono : null;
-    const entregaUsada = entrega;
+    const entregaUsada = { ...entrega, cobra: esFiado && entrega.entrega === "domicilio" && !!entrega.cobra };
     const autorizacionUsada = autAceptada.current;
     autAceptada.current = null;
     startTransition(async () => {
@@ -1083,6 +1083,7 @@ export function SalesScreen({
             <EntregaPicker
               value={entrega}
               onChange={setEntrega}
+              cobrable={mode === "prestamo"}
               direccionFicha={customer.is_system ? null : (customer.direccion ?? null)}
               recibeSugerido={
                 customer.is_system
@@ -1093,7 +1094,11 @@ export function SalesScreen({
           )}
           {mode === "prestamo" && (
             <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
-              <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">Se registra como nota de crédito</p>
+              <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+                {pideEntrega && entrega.entrega === "domicilio" && entrega.cobra
+                  ? "Nota pendiente · la cobra el repartidor al entregar"
+                  : "Se registra como nota de crédito"}
+              </p>
               <Input
                 value={note}
                 onChange={(e) => setNote(e.target.value)}

@@ -62,6 +62,9 @@ export function SurtidoBloque({ saleId, s }: { saleId: string; s: SurtidoInfo })
           </span>
         </p>
       )}
+      {s.entrega === "domicilio" && s.cobro_al_entregar && (
+        <p className="font-medium text-amber-800 dark:text-amber-300">Cobra el repartidor al entregar</p>
+      )}
       {estado && (
         <p className={cn("font-medium", s.surtido_estado === "surtida" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-800 dark:text-amber-300")}>
           {estado}

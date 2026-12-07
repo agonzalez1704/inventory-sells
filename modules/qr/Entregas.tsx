@@ -8,7 +8,8 @@ import { formatMXN } from "@/lib/money";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
-import { marcarEntregada, type Entrega } from "./actions";
+import { cn } from "@/lib/utils";
+import { avisarNoPago, cobrarEntrega, marcarEntregada, type Entrega, type MetodoCobro } from "./actions";
 
 const hora = (iso: string) =>
   new Date(iso).toLocaleTimeString("es-MX", { hour: "numeric", minute: "2-digit", timeZone: "America/Mexico_City" });
@@ -18,8 +19,9 @@ const hora = (iso: string) =>
  * receives, pieces, whether it is on credit. No debt, no balance.
  */
 export function Entregas({ entregas }: { entregas: Entrega[] }) {
-  const pendientes = entregas.filter((e) => !e.entregada_at);
-  const hechas = entregas.filter((e) => e.entregada_at);
+  // Delivered but not yet paid stays on top: the cobro is still open.
+  const pendientes = entregas.filter((e) => !e.entregada_at || e.cobrar);
+  const hechas = entregas.filter((e) => e.entregada_at && !e.cobrar);
   return (
     <section className="mx-auto max-w-xl space-y-4">
       <div>
@@ -37,7 +39,10 @@ export function Entregas({ entregas }: { entregas: Entrega[] }) {
           {hechas.map((e) => (
             <div key={e.id} className="flex justify-between rounded-xl border border-border px-4 py-2 text-sm">
               <span>{e.cliente}</span>
-              <span className="text-muted-foreground">{hora(e.entregada_at!)}</span>
+              <span className="text-muted-foreground">
+                {e.cobrada ? "Cobrada · " : ""}
+                {hora(e.entregada_at!)}
+              </span>
             </div>
           ))}
         </div>
@@ -50,6 +55,7 @@ function Tarjeta({ e }: { e: Entrega }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [recibio, setRecibio] = useState("");
+  const [metodo, setMetodo] = useState<MetodoCobro | null>(null);
   const tel = (e.recibe ?? "").replace(/\D/g, "").slice(-10);
 
   function entregar() {
@@ -58,6 +64,17 @@ function Tarjeta({ e }: { e: Entrega }) {
       if (!r.ok) toast.error(r.error);
       else {
         toast.success("Entregada");
+        router.refresh();
+      }
+    });
+  }
+
+  function correr(fn: () => Promise<{ ok: boolean; error?: string }>, ok: string) {
+    start(async () => {
+      const r = await fn();
+      if (!r.ok) toast.error(r.error ?? "No se pudo");
+      else {
+        toast.success(ok);
         router.refresh();
       }
     });
@@ -75,7 +92,11 @@ function Tarjeta({ e }: { e: Entrega }) {
         </div>
         <span className="text-right text-sm">
           <span className="block font-semibold tabular-nums">{formatMXN(e.total_cents)}</span>
-          <span className="block text-xs text-muted-foreground">{e.credito ? "A crédito · no se cobra" : "Pagada"}</span>
+          {e.cobrar ? (
+            <span className="block text-xs font-semibold text-amber-800 dark:text-amber-300">Cobras al entregar</span>
+          ) : (
+            <span className="block text-xs text-muted-foreground">{e.credito ? "A crédito · no se cobra" : "Pagada"}</span>
+          )}
         </span>
       </div>
       <p className="text-sm">
@@ -106,10 +127,50 @@ function Tarjeta({ e }: { e: Entrega }) {
           </li>
         ))}
       </ul>
-      <Input value={recibio} onChange={(ev) => setRecibio(ev.target.value)} placeholder="¿Quién recibió?" className="h-10 text-base sm:text-sm" />
-      <Button className="h-11 w-full" disabled={pending} onClick={entregar}>
-        Marcar entregada
-      </Button>
+      {e.entregada_at ? (
+        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+          <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">Entregada · falta cobrar {formatMXN(e.total_cents)}</p>
+          <div className="flex gap-2">
+            {(
+              [
+                ["efectivo", "Efectivo"],
+                ["transferencia", "Transferencia"],
+                ["tarjeta", "Tarjeta"],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setMetodo(k)}
+                className={cn(
+                  "h-9 flex-1 cursor-pointer rounded-lg border bg-background text-sm font-medium",
+                  metodo === k ? "border-foreground" : "border-border text-muted-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <Button className="h-11 w-full" disabled={pending || !metodo} onClick={() => metodo && correr(() => cobrarEntrega(e.id, metodo), "Cobrada")}>
+            Marcar cobrada
+          </Button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => correr(() => avisarNoPago(e.id), "Se avisó al vendedor")}
+            className="w-full cursor-pointer text-center text-sm text-amber-900 underline-offset-2 hover:underline dark:text-amber-200"
+          >
+            No pagó · avisar al vendedor
+          </button>
+        </div>
+      ) : (
+        <>
+          <Input value={recibio} onChange={(ev) => setRecibio(ev.target.value)} placeholder="¿Quién recibió?" className="h-10 text-base sm:text-sm" />
+          <Button className="h-11 w-full" disabled={pending} onClick={entregar}>
+            Marcar entregada
+          </Button>
+        </>
+      )}
     </div>
   );
 }

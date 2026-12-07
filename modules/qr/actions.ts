@@ -9,6 +9,7 @@ import { assertPermiso, getPermisos } from "@/lib/auth/profile";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { enviarPlantilla, enviarTexto } from "@/lib/kapso";
 import { MARCA } from "@/lib/marca";
+import { formatMXN } from "@/lib/money";
 import { pushToUsers } from "@/lib/push";
 import { urlBase } from "@/lib/url";
 
@@ -144,6 +145,61 @@ export async function marcarEntregada(saleId: string, recibio: string): Promise<
   });
 }
 
+export type MetodoCobro = "efectivo" | "transferencia" | "tarjeta";
+
+/** Paid on delivery: the note closes, still counted for its seller, who is told. */
+export async function cobrarEntrega(saleId: string, metodo: MetodoCobro): Promise<ActionResult> {
+  return attempt("cobrarEntrega", async () => {
+    const { userId } = await auth();
+    const insforge = await createInsForgeServerClient();
+    const { data, error } = await insforge.database.rpc("entrega_cobrar", { p_sale_id: saleId, p_metodo: metodo });
+    if (error) throw new Error(error.message ?? "No se pudo cobrar");
+    const vende = data as string | null;
+    if (vende && vende !== "online" && vende !== userId) {
+      const [yo, { data: s }] = await Promise.all([
+        nombreDe(userId),
+        insforgeAdmin.database.from("sales").select("customer_name, total_cents").eq("id", saleId).maybeSingle(),
+      ]);
+      const v = s as { customer_name: string | null; total_cents: number } | null;
+      after(() =>
+        pushToUsers([vende], {
+          title: `Cobrada · ${v?.customer_name ?? "Mostrador"}`,
+          body: `${yo ?? "El repartidor"} cobró ${formatMXN(v?.total_cents ?? 0)} en ${metodo}.`,
+          url: `/ventas?venta=${saleId}`,
+          tag: `cobro-${saleId}`,
+        }),
+      );
+    }
+    revalidatePath("/entregas");
+    revalidatePath("/fiados");
+    revalidatePath("/ventas");
+    return null;
+  });
+}
+
+/** Delivered but not paid: the note stays pending and its seller hears it now. */
+export async function avisarNoPago(saleId: string): Promise<ActionResult> {
+  return attempt("avisarNoPago", async () => {
+    const userId = await assertPermiso("repartir");
+    const { data: s } = await insforgeAdmin.database
+      .from("sales")
+      .select("sold_by, customer_name, repartidor_id, cobro_al_entregar, status")
+      .eq("id", saleId)
+      .maybeSingle();
+    const v = s as { sold_by: string | null; customer_name: string | null; repartidor_id: string | null; cobro_al_entregar: boolean; status: string } | null;
+    if (!v || v.repartidor_id !== userId || !v.cobro_al_entregar || v.status !== "pending") throw new Error("No puedes avisar de esta entrega");
+    if (!v.sold_by || v.sold_by === "online") throw new Error("Esta nota no tiene vendedor");
+    const yo = await nombreDe(userId);
+    await pushToUsers([v.sold_by], {
+      title: `No pagó · ${v.customer_name ?? "Mostrador"}`,
+      body: `${yo ?? "El repartidor"} entregó pero no le pagaron. La nota sigue pendiente.`,
+      url: `/fiados?fiado=${saleId}`,
+      tag: `nopago-${saleId}`,
+    });
+    return null;
+  });
+}
+
 export type Entrega = {
   id: string;
   token: string;
@@ -152,6 +208,9 @@ export type Entrega = {
   recibe: string | null;
   ruta: string | null;
   credito: boolean;
+  /** Paid to the repartidor on delivery: still to collect, or already collected. */
+  cobrar: boolean;
+  cobrada: boolean;
   total_cents: number;
   en_camino_at: string | null;
   entregada_at: string | null;
@@ -164,7 +223,7 @@ export async function misEntregas(): Promise<Entrega[]> {
   const hoy = new Date(Date.now() - 18 * 3_600_000).toISOString();
   const { data } = await insforgeAdmin.database
     .from("sales")
-    .select("id, qr_token, status, customer_name, total_cents, entrega_direccion, entrega_recibe, entrega_ruta, en_camino_at, entregada_at, sale_items(qty, products(name))")
+    .select("id, qr_token, status, cobro_al_entregar, customer_name, total_cents, entrega_direccion, entrega_recibe, entrega_ruta, en_camino_at, entregada_at, sale_items(qty, products(name))")
     .eq("repartidor_id", userId)
     .or(`entregada_at.is.null,entregada_at.gte.${hoy}`)
     .neq("status", "void")
@@ -174,6 +233,7 @@ export async function misEntregas(): Promise<Entrega[]> {
     id: string;
     qr_token: string;
     status: string;
+    cobro_al_entregar: boolean;
     customer_name: string | null;
     total_cents: number;
     entrega_direccion: string | null;
@@ -189,7 +249,9 @@ export async function misEntregas(): Promise<Entrega[]> {
     direccion: s.entrega_direccion,
     recibe: s.entrega_recibe,
     ruta: s.entrega_ruta,
-    credito: s.status === "pending",
+    credito: s.status === "pending" && !s.cobro_al_entregar,
+    cobrar: s.status === "pending" && s.cobro_al_entregar,
+    cobrada: s.status === "completed" && s.cobro_al_entregar,
     total_cents: s.total_cents,
     en_camino_at: s.en_camino_at,
     entregada_at: s.entregada_at,
