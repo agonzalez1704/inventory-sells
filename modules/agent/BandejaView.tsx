@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Bot, Send, User, Hand, MessageSquare, Loader2, Lightbulb } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/ui/empty-state";
 import { unwrap } from "@/lib/errors";
 import {
@@ -36,6 +37,29 @@ const fecha = (iso: string) => {
     : d.toLocaleDateString("es-MX", { day: "2-digit", month: "short" });
 };
 
+/** One customer's numbers together (a workshop's mechanics); unknown numbers alone. */
+type Grupo = {
+  key: string;
+  nombre: string;
+  /** Newest first, like the list they come from. */
+  convs: ConversacionBandeja[];
+};
+
+const nombreDe = (c: ConversacionBandeja) =>
+  c.cliente_nombre ?? c.telefono ?? (c.username ? `@${c.username}` : c.clave);
+const quienDe = (c: ConversacionBandeja) => c.quien ?? `…${(c.telefono ?? c.clave).slice(-4)}`;
+
+function agrupar(convs: ConversacionBandeja[]): Grupo[] {
+  const m = new Map<string, Grupo>();
+  for (const c of convs) {
+    const key = c.cliente_id ?? c.clave;
+    const g = m.get(key);
+    if (g) g.convs.push(c);
+    else m.set(key, { key, nombre: nombreDe(c), convs: [c] });
+  }
+  return [...m.values()];
+}
+
 export function BandejaView({
   inicial,
   puedeEnsenar = false,
@@ -45,28 +69,44 @@ export function BandejaView({
   puedeEnsenar?: boolean;
 }) {
   const [convs, setConvs] = useState(inicial);
-  const [sel, setSel] = useState<string | null>(inicial[0]?.clave ?? null);
+  const grupos = useMemo(() => agrupar(convs), [convs]);
+  const [sel, setSel] = useState<string | null>(grupos[0]?.key ?? null);
+  const grupo = grupos.find((g) => g.key === sel) ?? null;
+  // Which of the group's numbers the reply goes to; default its newest.
+  const [destino, setDestino] = useState<string | null>(null);
+  // Only one number's messages, or all of them.
+  const [filtro, setFiltro] = useState<string | null>(null);
   const [hilo, setHilo] = useState<MensajeBandeja[]>([]);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
   // The agent reply being taught from, if the panel is open.
-  const [ensenar, setEnsenar] = useState<string | null>(null);
+  const [ensenar, setEnsenar] = useState<MensajeBandeja | null>(null);
   const finRef = useRef<HTMLDivElement>(null);
 
-  const actual = convs.find((c) => c.clave === sel) ?? null;
+  const actual = grupo?.convs.find((c) => c.clave === destino) ?? grupo?.convs[0] ?? null;
+  const claves = grupo?.convs.map((c) => c.clave).join(",") ?? "";
+  const varios = (grupo?.convs.length ?? 0) > 1;
+  const quienPorClave = new Map(grupo?.convs.map((c) => [c.clave, quienDe(c)]) ?? []);
+  const visibles = filtro ? hilo.filter((m) => m.numero === filtro) : hilo;
+
+  function elegir(key: string) {
+    setSel(key);
+    setDestino(null);
+    setFiltro(null);
+  }
 
   const refrescar = useCallback(async () => {
     try {
       const [lista, mensajes] = await Promise.all([
         listarConversaciones(),
-        sel ? verHilo(sel) : Promise.resolve([]),
+        claves ? verHilo(claves.split(",")) : Promise.resolve([]),
       ]);
       setConvs(lista);
-      if (sel) setHilo(mensajes);
+      if (claves) setHilo(mensajes);
     } catch {
       /* a failed poll is not worth a toast; the next one will land */
     }
-  }, [sel]);
+  }, [claves]);
 
   useEffect(() => {
     refrescar();
@@ -77,7 +117,7 @@ export function BandejaView({
   // Follow the conversation as it grows, the way a chat should.
   useEffect(() => {
     finRef.current?.scrollIntoView({ block: "end" });
-  }, [hilo.length]);
+  }, [visibles.length]);
 
   async function alternarControl() {
     if (!actual) return;
@@ -122,46 +162,54 @@ export function BandejaView({
       {/* Lista */}
       <Card className="overflow-hidden lg:col-span-1">
         <ul className="max-h-[70vh] divide-y divide-border overflow-y-auto">
-          {convs.map((c) => (
-            <li key={c.clave}>
-              <button
-                onClick={() => setSel(c.clave)}
-                className={cn(
-                  "relative w-full cursor-pointer py-3 pl-4 pr-4 text-left transition-colors duration-150 hover:bg-muted/60",
-                  // A left rail marks the selection: a background alone reads as
-                  // hover, and on a long list you lose your place.
-                  sel === c.clave &&
-                    "bg-muted before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent",
-                )}
-              >
-                <div className="flex items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
-                    {c.cliente_nombre ?? c.telefono ?? (c.username ? `@${c.username}` : c.clave)}
-                  </span>
-                  {c.estado === "asesor" && <Badge tone="warning">Asesor</Badge>}
-                  <span className="shrink-0 text-[11px] text-muted-foreground">
-                    {fecha(c.ultimo_at)}
-                  </span>
-                </div>
-                <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                  {c.ultimo_rol === "assistant" && <Bot className="h-3 w-3 shrink-0 text-accent" />}
-                  {c.ultimo_rol === "asesor" && <Hand className="h-3 w-3 shrink-0" />}
-                  <span className="truncate">{c.ultimo_texto}</span>
-                </p>
-              </button>
-            </li>
-          ))}
+          {grupos.map((g) => {
+            const c = g.convs[0];
+            return (
+              <li key={g.key}>
+                <button
+                  onClick={() => elegir(g.key)}
+                  className={cn(
+                    "relative w-full cursor-pointer py-3 pl-4 pr-4 text-left transition-colors duration-150 hover:bg-muted/60",
+                    // A left rail marks the selection: a background alone reads as
+                    // hover, and on a long list you lose your place.
+                    sel === g.key &&
+                      "bg-muted before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent",
+                  )}
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{g.nombre}</span>
+                    {g.convs.some((x) => x.estado === "asesor") && <Badge tone="warning">Asesor</Badge>}
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {fecha(c.ultimo_at)}
+                    </span>
+                  </div>
+                  {g.convs.length > 1 && (
+                    <p className="text-[11px] text-muted-foreground">{g.convs.length} números</p>
+                  )}
+                  <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                    {c.ultimo_rol === "assistant" && <Bot className="h-3 w-3 shrink-0 text-accent" />}
+                    {c.ultimo_rol === "asesor" && <Hand className="h-3 w-3 shrink-0" />}
+                    <span className="truncate">
+                      {g.convs.length > 1 && c.ultimo_rol === "user" && `${quienDe(c)}: `}
+                      {c.ultimo_texto}
+                    </span>
+                  </p>
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </Card>
 
       {/* Hilo */}
       <Card className="flex max-h-[70vh] flex-col overflow-hidden lg:col-span-2">
-        {actual && (
+        {grupo && actual && (
           <>
             <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
-                  {actual.cliente_nombre ?? actual.telefono ?? actual.clave}
+                  {grupo.nombre}
+                  {varios && <span className="font-normal text-muted-foreground"> · {quienDe(actual)}</span>}
                 </p>
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs">
                   <span
@@ -198,14 +246,57 @@ export function BandejaView({
               </Button>
             </div>
 
+            {varios && (
+              <div role="tablist" aria-label="Ver mensajes de" className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2">
+                {[null, ...grupo.convs.map((c) => c.clave)].map((k) => (
+                  <button
+                    key={k ?? "todos"}
+                    type="button"
+                    role="tab"
+                    aria-selected={filtro === k}
+                    onClick={() => setFiltro(k)}
+                    className={cn(
+                      "min-h-9 cursor-pointer rounded-full border px-3 text-xs font-medium transition-colors",
+                      filtro === k ? "border-foreground bg-foreground text-background" : "border-border hover:bg-muted",
+                    )}
+                  >
+                    {k ? quienPorClave.get(k) : "Todos"}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <div className="flex-1 space-y-2.5 overflow-y-auto bg-page p-4">
-              {hilo.map((m) => (
-                <Burbuja key={m.id} m={m} onEnsenar={puedeEnsenar && m.rol === "assistant" ? () => setEnsenar(m.id) : undefined} />
+              {visibles.map((m) => (
+                <Burbuja
+                  key={m.id}
+                  m={m}
+                  quien={varios && m.rol === "user" ? quienPorClave.get(m.numero) : undefined}
+                  onEnsenar={puedeEnsenar && m.rol === "assistant" ? () => setEnsenar(m) : undefined}
+                />
               ))}
               <div ref={finRef} />
             </div>
 
             <div className="space-y-1.5 border-t border-border p-3">
+              {varios && (
+                <Select
+                  value={actual.clave}
+                  onValueChange={(v) => v && setDestino(String(v))}
+                  items={Object.fromEntries(grupo.convs.map((c) => [c.clave, `Responder a ${quienDe(c)}`]))}
+                >
+                  <SelectTrigger aria-label="Responder a" className="lg:h-9">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {grupo.convs.map((c) => (
+                      <SelectItem key={c.clave} value={c.clave}>
+                        Responder a {quienDe(c)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
               <div className="flex gap-2">
                 <Input
                   value={texto}
@@ -232,10 +323,10 @@ export function BandejaView({
           </>
         )}
       </Card>
-      {actual && puedeEnsenar && (
+      {puedeEnsenar && (
         <EnsenarDrawer
-          clave={actual.clave}
-          mensajeId={ensenar}
+          clave={ensenar?.numero ?? actual?.clave ?? ""}
+          mensajeId={ensenar?.id ?? null}
           onClose={() => setEnsenar(null)}
           onListo={() => {
             setEnsenar(null);
@@ -283,7 +374,7 @@ const VOZ = {
   },
 } as const;
 
-function Burbuja({ m, onEnsenar }: { m: MensajeBandeja; onEnsenar?: () => void }) {
+function Burbuja({ m, quien, onEnsenar }: { m: MensajeBandeja; quien?: string; onEnsenar?: () => void }) {
   const delCliente = m.rol === "user";
   const v = VOZ[m.rol] ?? VOZ.assistant;
   const { Icono } = v;
@@ -298,7 +389,7 @@ function Burbuja({ m, onEnsenar }: { m: MensajeBandeja; onEnsenar?: () => void }
         <p className="whitespace-pre-wrap wrap-break-word leading-relaxed">{m.contenido.replace(/\n*⟦[^⟧]*⟧/g, "")}</p>
         <p className={cn("mt-1 flex items-center gap-1 text-[10px]", v.meta)}>
           <Icono className="h-3 w-3" />
-          {v.etiqueta} · {hora(m.created_at)}
+          {quien ?? v.etiqueta} · {hora(m.created_at)}
         </p>
       </div>
       {onEnsenar && (

@@ -2,6 +2,7 @@
 
 import { mandarFotos } from "./fotos";
 import { insforgeAdmin } from "@/lib/insforge/admin";
+import { MARCA } from "@/lib/marca";
 import { assertPermiso } from "@/lib/auth/profile";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { enviarTexto } from "@/lib/kapso";
@@ -22,6 +23,8 @@ export type ConversacionBandeja = {
   ultimo_rol: "user" | "assistant" | "asesor";
   ultimo_at: string;
   mensajes: number;
+  /** Who this number is within its customer ("Juan, mecánico"). */
+  quien: string | null;
 };
 
 export type MensajeBandeja = {
@@ -29,27 +32,58 @@ export type MensajeBandeja = {
   rol: "user" | "assistant" | "asesor";
   contenido: string;
   created_at: string;
+  /** The conversation (number) it belongs to. */
+  numero: string;
 };
 
 /** Every conversation, newest first — not only the ones the agent escalated. */
 export async function listarConversaciones(): Promise<ConversacionBandeja[]> {
   await assertPermiso("pos_vender");
   const { data } = await insforgeAdmin.database.rpc("wa_bandeja", { p_limite: 100 });
-  return ((data ?? []) as ConversacionBandeja[]).map((c) => ({
+  const convs = ((data ?? []) as ConversacionBandeja[]).map((c) => ({
     ...c,
     mensajes: Number(c.mensajes),
   }));
+  const etiquetas = await etiquetasDe([...new Set(convs.map((c) => c.cliente_id).filter((x): x is string => !!x))]);
+  return convs.map((c) => ({
+    ...c,
+    quien: c.cliente_id ? (etiquetas.get(`${c.cliente_id}:${diez(c.telefono ?? c.clave)}`) ?? null) : null,
+  }));
 }
 
-export async function verHilo(clave: string): Promise<MensajeBandeja[]> {
+const diez = (t: string) => t.replace(/\D/g, "").slice(-10);
+
+// "customer:last 10 digits" → the label the shop gave that number. A workshop's
+// mechanics each write from their own phone; the inbox groups them under the
+// workshop and names who wrote.
+async function etiquetasDe(ids: string[]): Promise<Map<string, string>> {
+  const m = new Map<string, string>();
+  if (!ids.length) return m;
+  const [{ data: extras }, { data: principales }] = await Promise.all([
+    insforgeAdmin.database.from("customer_phones").select("customer_id, telefono, etiqueta").in("customer_id", ids),
+    // Fiable's database has no telefono_etiqueta column.
+    MARCA.id === "ruli"
+      ? insforgeAdmin.database.from("customers").select("id, telefono, telefono_etiqueta").in("id", ids)
+      : insforgeAdmin.database.from("customers").select("id, telefono").in("id", ids),
+  ]);
+  for (const p of (principales ?? []) as { id: string; telefono: string | null; telefono_etiqueta: string | null }[])
+    if (p.telefono) m.set(`${p.id}:${diez(p.telefono)}`, p.telefono_etiqueta || "Principal");
+  for (const p of (extras ?? []) as { customer_id: string; telefono: string; etiqueta: string | null }[])
+    if (p.etiqueta) m.set(`${p.customer_id}:${diez(p.telefono)}`, p.etiqueta);
+  return m;
+}
+
+/** One customer's whole thread: every number it writes from, newest 400. */
+export async function verHilo(claves: string[]): Promise<MensajeBandeja[]> {
   await assertPermiso("pos_vender");
+  if (!claves.length) return [];
   const { data } = await insforgeAdmin.database
     .from("wa_mensajes")
-    .select("id, rol, contenido, created_at")
-    .eq("numero", clave)
-    .order("created_at", { ascending: true })
+    .select("id, rol, contenido, created_at, numero")
+    .in("numero", claves)
+    .order("created_at", { ascending: false })
     .limit(400);
-  return (data ?? []) as MensajeBandeja[];
+  return ((data ?? []) as MensajeBandeja[]).reverse();
 }
 
 /**
