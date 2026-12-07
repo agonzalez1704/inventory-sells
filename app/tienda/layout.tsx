@@ -10,6 +10,7 @@ import {
   Clock,
   MessageCircle,
   MapPin,
+  UserRound,
 } from "lucide-react";
 import { getTiendaInfo } from "@/modules/config/lib";
 import { TiendaInfoProvider } from "@/modules/tienda/TiendaInfoProvider";
@@ -170,6 +171,16 @@ export default async function TiendaLayout({
               <MessageCircle className="h-4 w-4" />
               <span className="hidden sm:inline">WhatsApp</span>
             </a>
+            {RULI && (
+              <Link
+                href="/tienda/cuenta"
+                aria-label="Mi cuenta"
+                title="Mi cuenta"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-white/25 transition-colors hover:border-white/60"
+              >
+                <UserRound className="h-4 w-4" />
+              </Link>
+            )}
             <CartButton />
           </div>
         </div>

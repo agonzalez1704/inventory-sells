@@ -8,7 +8,7 @@ import { insforgeAdmin } from "@/lib/insforge/admin";
 import { createConektaOrder, type ConektaMethod } from "@/lib/conekta";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { validarCarrito, type CartLinea } from "./checkout-actions";
-import { clienteDeSesion, preciosDe, type ClienteCuenta } from "./cuenta";
+import { SIN_DETALLE, clienteDeSesion, preciosDe, type ClienteCuenta } from "./cuenta";
 
 export type DatosCliente = {
   nombre: string;
@@ -260,6 +260,8 @@ export async function pagarACredito(
     });
     if (error) {
       await insforgeAdmin.database.rpc("cancelar_orden_web", { p_orden_id: ordenId }); // returns its error, never throws
+      // The reason carries amounts; only an encargado gets to read it.
+      if (!cuenta.encargado) throw new Error(SIN_DETALLE);
       throw new Error((error.message ?? "No se pudo cargar a tu crédito").replace(/^crédito bloqueado: /, "Tu crédito no alcanza: "));
     }
     const { data } = await insforgeAdmin.database

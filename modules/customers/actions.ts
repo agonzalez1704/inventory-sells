@@ -206,7 +206,12 @@ function mensajeGuardar(msg: string | undefined, fallback: string): string {
 export type SaldoInicial = { monto_cents: number; fecha: string; vence: string | null; nota: string | null };
 
 /** A customer's whole phone list, principal first (Ruli). */
-export type TelefonoLista = { telefono: string; etiqueta: string | null };
+export type TelefonoLista = {
+  telefono: string;
+  etiqueta: string | null;
+  /** Sees the account in the store (debt, statement, purchases). Ruli only. */
+  encargado?: boolean;
+};
 
 async function guardarTelefonos(
   insforge: Awaited<ReturnType<typeof createInsForgeServerClient>>,
@@ -281,6 +286,19 @@ export async function etiquetaPrincipal(id: string): Promise<string | null> {
   const insforge = await createInsForgeServerClient();
   const { data } = await insforge.database.from("customers").select("telefono_etiqueta").eq("id", id).maybeSingle();
   return (data as { telefono_etiqueta: string | null } | null)?.telefono_etiqueta ?? null;
+}
+
+/** Last 10 digits of the customer's "encargado" numbers. Ruli only. */
+export async function encargadosDe(id: string): Promise<string[]> {
+  const { userId } = await auth();
+  if (!userId) throw new Error("No autenticado");
+  const insforge = await createInsForgeServerClient();
+  const { data } = await insforge.database
+    .from("customer_phones_all")
+    .select("telefono_norm")
+    .eq("customer_id", id)
+    .eq("encargado", true);
+  return ((data ?? []) as { telefono_norm: string }[]).map((t) => t.telefono_norm.slice(-10));
 }
 
 /** Other customers with this number: a freelance mechanic works for several. */

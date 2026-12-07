@@ -16,7 +16,14 @@ const input =
  * WhatsApp with it pre-written; they send it to us and this card logs them in
  * by itself (the webhook verifies the sender).
  */
-export function EntrarCuenta({ onListo }: { onListo: (c: Cuenta) => void }) {
+export function EntrarCuenta({
+  onListo,
+  pie = "¿No tienes cuenta? Sigue abajo y paga de contado.",
+}: {
+  onListo: (c: Cuenta) => void;
+  /** The line under the form; the checkout's default points at paying as a guest. */
+  pie?: string;
+}) {
   const [tel, setTel] = useState("");
   const [codigo, setCodigo] = useState<string | null>(null);
   const [wa, setWa] = useState<string | null>(null);
@@ -113,7 +120,7 @@ export function EntrarCuenta({ onListo }: { onListo: (c: Cuenta) => void }) {
         </div>
       )}
       {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
-      <p className="mt-3 text-[13px] text-muted-foreground">¿No tienes cuenta? Sigue abajo y paga de contado.</p>
+      <p className="mt-3 text-[13px] text-muted-foreground">{pie}</p>
     </section>
   );
 }
@@ -143,6 +150,10 @@ export function CuentaActiva({
         <p className="text-[13px] text-muted-foreground">
           {elegido.descuento_pct > 0 ? `Tu precio de cliente: −${elegido.descuento_pct}% ` : "Tu cuenta de cliente "}
           {elegido.credito ? "· compras a crédito" : "· de contado"}
+          {" · "}
+          <a href="/tienda/cuenta" className="font-medium text-foreground underline">
+            Mi cuenta
+          </a>
         </p>
       </div>
       {clientes.length > 1 && (
@@ -218,6 +229,15 @@ export function PagoCredito({
     month: "long",
   });
 
+  // Not an encargado: the server sends no amounts, and none are shown.
+  if (!cliente.encargado && c.bloqueo)
+    return (
+      <div className="rounded-xl bg-amber-50 p-3.5 text-[13px] leading-relaxed text-amber-800">
+        <p className="font-semibold">No se puede cargar a la cuenta</p>
+        <p className="mt-1">Pide a un encargado de {cliente.nombre} que lo revise, o paga este pedido de contado.</p>
+      </div>
+    );
+
   if (c.bloqueo || (disponible != null && disponible < total))
     return (
       <div className="rounded-xl bg-amber-50 p-3.5 text-[13px] leading-relaxed text-amber-800">
@@ -237,7 +257,11 @@ export function PagoCredito({
       <div className="space-y-2 rounded-xl bg-green-50 p-3.5">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <b className="text-sm text-green-800">
-            {disponible != null ? `Disponible ${formatPrecio(disponible)}` : "Crédito activo"}
+            {disponible != null
+              ? `Disponible ${formatPrecio(disponible)}`
+              : cliente.encargado
+                ? "Crédito activo"
+                : `Se carga a la cuenta de ${cliente.nombre}`}
           </b>
           {c.limite_cents != null && (
             <span className="text-[13px] text-green-900/80">

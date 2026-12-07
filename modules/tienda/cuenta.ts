@@ -16,6 +16,9 @@ export const DIAS_SESION = 30;
 export const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
 export const ultimos10 = (t: string) => t.replace(/\D/g, "").slice(-10);
 
+/** What a number that is not an encargado is told when the account can't take a charge. */
+export const SIN_DETALLE = "No se pudo cargar a la cuenta. Pide a un encargado o paga de contado.";
+
 export type ClienteCuenta = {
   id: string;
   nombre: string;
@@ -23,7 +26,11 @@ export type ClienteCuenta = {
   email: string | null;
   descuento_pct: number;
   tipo: string;
-  /** Null when this customer doesn't buy on credit. */
+  /** This number is an "encargado" of the customer: it sees the account
+   *  (debt, statement, purchases). The rest can order, without amounts. */
+  encargado: boolean;
+  /** Null when this customer doesn't buy on credit. For a number that is not
+   *  an encargado the amounts are withheld (limit null, debt 0). */
   credito: {
     limite_cents: number | null;
     deuda_cents: number;
@@ -49,11 +56,13 @@ export async function telefonoDeSesion(): Promise<string | null> {
 export async function clientesDeTelefono(telefono: string): Promise<ClienteCuenta[]> {
   const { data: hits } = await insforgeAdmin.database
     .from("customer_phones_all")
-    .select("customer_id")
+    .select("customer_id, encargado")
     .like("telefono_norm", `%${ultimos10(telefono)}`)
     .order("es_principal", { ascending: false })
     .limit(10);
-  const ids = [...new Set(((hits ?? []) as { customer_id: string }[]).map((h) => h.customer_id))];
+  const filas = (hits ?? []) as { customer_id: string; encargado: boolean }[];
+  const ids = [...new Set(filas.map((h) => h.customer_id))];
+  const encargadoDe = new Set(filas.filter((h) => h.encargado).map((h) => h.customer_id));
   if (!ids.length) return [];
 
   const { data } = await insforgeAdmin.database
@@ -87,12 +96,16 @@ export async function clientesDeTelefono(telefono: string): Promise<ClienteCuent
           p_customer_id: c.id,
           p_monto: 0,
         });
-        credito = {
-          limite_cents: est?.limite_cents != null ? Number(est.limite_cents) : null,
-          deuda_cents: Number(est?.deuda_cents ?? 0),
-          dias: c.credito_dias ?? 15,
-          bloqueo: (b as string | null) ?? null,
-        };
+        const bloqueo = (b as string | null) ?? null;
+        credito = encargadoDe.has(c.id)
+          ? {
+              limite_cents: est?.limite_cents != null ? Number(est.limite_cents) : null,
+              deuda_cents: Number(est?.deuda_cents ?? 0),
+              dias: c.credito_dias ?? 15,
+              bloqueo,
+            }
+          : // The reason names amounts and due dates: not for this number.
+            { limite_cents: null, deuda_cents: 0, dias: c.credito_dias ?? 15, bloqueo: bloqueo && SIN_DETALLE };
       }
       return {
         id: c.id,
@@ -101,6 +114,7 @@ export async function clientesDeTelefono(telefono: string): Promise<ClienteCuent
         email: c.email,
         descuento_pct: Number(c.descuento_pct) || 0,
         tipo: c.tipo,
+        encargado: encargadoDe.has(c.id),
         credito,
       };
     }),

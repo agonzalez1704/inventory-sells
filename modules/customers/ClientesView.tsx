@@ -44,6 +44,7 @@ import {
   agregarTelefono,
   quitarTelefono,
   etiquetaPrincipal,
+  encargadosDe,
   otrosConTelefono,
   type TelefonoLista,
   type Customer,
@@ -505,14 +506,17 @@ function ClienteModal({
   const [etiquetaExtra, setEtiquetaExtra] = useState("");
   // Ruli: every phone in one list, the principal first.
   const [tels, setTels] = useState<FilaTel[]>(() => [
-    { k: 0, telefono: cliente?.telefono ?? "", etiqueta: "" },
-    ...(cliente?.customer_phones ?? []).map((p, i) => ({ k: i + 1, telefono: p.telefono, etiqueta: p.etiqueta ?? "" })),
+    { k: 0, telefono: cliente?.telefono ?? "", etiqueta: "", encargado: true },
+    ...(cliente?.customer_phones ?? []).map((p, i) => ({ k: i + 1, telefono: p.telefono, etiqueta: p.etiqueta ?? "", encargado: false })),
   ]);
   useEffect(() => {
     if (!RULI || !cliente) return;
     etiquetaPrincipal(cliente.id).then((e) => {
       if (e) setTels((fs) => fs.map((f) => (f.k === 0 && !f.etiqueta ? { ...f, etiqueta: e } : f)));
     });
+    encargadosDe(cliente.id).then((enc) => {
+      setTels((fs) => fs.map((f) => ({ ...f, encargado: enc.includes(f.telefono.replace(/\D/g, "").slice(-10)) })));
+    }, () => {});
   }, [cliente]);
   const [verMotivo, setVerMotivo] = useState(!!cliente?.bloqueo_motivo);
   // Sections start open when they already hold something.
@@ -522,8 +526,9 @@ function ClienteModal({
   function save() {
     const lista: TelefonoLista[] = tels
       .filter((t, i) => i === 0 || t.telefono.trim())
-      .map((t) => ({ telefono: t.telefono.trim(), etiqueta: t.etiqueta.trim() || null }));
+      .map((t) => ({ telefono: t.telefono.trim(), etiqueta: t.etiqueta.trim() || null, ...(RULI ? { encargado: t.encargado } : {}) }));
     if (RULI) {
+      if (!lista.some((t) => t.encargado)) return toast.error("Marca al menos un número como encargado");
       const malo = lista.slice(1).find((t) => t.telefono.replace(/\D/g, "").length < 10);
       if (malo) return toast.error(`El ${malo.telefono} es inválido: corrígelo o quítalo`);
       const diez = lista.map((t) => t.telefono.replace(/\D/g, "").slice(-10));
@@ -794,7 +799,7 @@ function ClienteModal({
 }
 
 type OtroCliente = { numero: number | null; nombre: string; es_principal: boolean };
-type FilaTel = { k: number; telefono: string; etiqueta: string; otros?: OtroCliente[] };
+type FilaTel = { k: number; telefono: string; etiqueta: string; encargado: boolean; otros?: OtroCliente[] };
 
 /** Pick-one buttons. Fewer taps than a <select> for 2–4 choices. */
 function Segmentado({ label, opciones, value, onChange }: {
@@ -874,7 +879,8 @@ function ListaTelefonos({ filas, setFilas, clienteId, error, onEdit }: {
         <span className="text-xs text-muted-foreground">{filas.length === 1 ? "1 número" : `${filas.length} números`}</span>
       </div>
       <p className="text-xs text-muted-foreground">
-        Encargado y cada mecánico que te escribe. Sus chats y pedidos quedan juntos bajo este cliente.
+Dueño y cada mecánico que te escribe. Sus chats y pedidos quedan juntos bajo este cliente. Los
+        encargados ven la deuda y el estado de cuenta en la tienda; los demás solo pueden pedir.
       </p>
       {filas.map((f, i) => {
         const principalDeOtro = i === 0 && f.otros?.some((o) => o.es_principal);
@@ -906,14 +912,20 @@ function ListaTelefonos({ filas, setFilas, clienteId, error, onEdit }: {
                 </button>
               )}
             </div>
-            {i === 0 ? (
-              <p className="text-xs text-muted-foreground">Principal: aquí le llegan cotizaciones y avisos</p>
-            ) : (
-              <button type="button" onClick={() => setFilas((fs) => [f, ...fs.filter((x) => x.k !== f.k)])}
-                className="cursor-pointer text-xs font-medium text-primary hover:underline">
-                Hacer principal
-              </button>
-            )}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+              {i === 0 ? (
+                <p className="text-xs text-muted-foreground">Principal: aquí le llegan cotizaciones y avisos</p>
+              ) : (
+                <button type="button" onClick={() => setFilas((fs) => [f, ...fs.filter((x) => x.k !== f.k)])}
+                  className="cursor-pointer text-xs font-medium text-primary hover:underline">
+                  Hacer principal
+                </button>
+              )}
+              <label className="flex min-h-8 cursor-pointer items-center gap-1.5 text-xs font-medium">
+                <input type="checkbox" checked={f.encargado} onChange={(e) => cambiar(f.k, { encargado: e.target.checked })} className="h-4 w-4 accent-foreground" />
+                Encargado
+              </label>
+            </div>
             {i === 0 && error}
             {principalDeOtro ? (
               <p className="rounded-lg bg-red-50 px-2 py-1 text-xs text-red-800 dark:bg-red-950 dark:text-red-200">
@@ -927,7 +939,7 @@ function ListaTelefonos({ filas, setFilas, clienteId, error, onEdit }: {
           </div>
         );
       })}
-      <button type="button" onClick={() => setFilas((fs) => [...fs, { k: sig.current++, telefono: "", etiqueta: "" }])}
+      <button type="button" onClick={() => setFilas((fs) => [...fs, { k: sig.current++, telefono: "", etiqueta: "", encargado: false }])}
         className="flex cursor-pointer items-center gap-1 text-sm font-medium text-primary hover:underline">
         <Plus className="h-4 w-4" /> Agregar otro número
       </button>

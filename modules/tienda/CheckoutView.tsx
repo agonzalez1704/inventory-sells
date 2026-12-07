@@ -233,7 +233,9 @@ export function CheckoutView() {
       : !apartar && !envioListo
         ? "Cotiza el envío para continuar"
         : credito && !creditoAlcanza
-          ? "Tu crédito no alcanza: paga de contado"
+          ? clienteSel?.encargado
+            ? "Tu crédito no alcanza: paga de contado"
+            : "No se puede cargar a la cuenta: paga de contado"
           : credito && !firma
             ? "Firma para cargarlo a tu cuenta"
             : credito && !acepto
