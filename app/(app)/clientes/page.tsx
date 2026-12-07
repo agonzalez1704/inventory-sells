@@ -14,7 +14,9 @@ export default async function ClientesPage({
 }) {
   const { q } = await searchParams;
   const { userId } = await auth();
-  const isAdmin = userId ? (await getPermisos(userId)).has("admin_total") : false;
+  const perms = userId ? await getPermisos(userId) : new Set<string>();
+  const isAdmin = perms.has("admin_total");
+  const puedeCredito = isAdmin || perms.has("credito_autorizar");
   const insforge = await createInsForgeServerClient();
   const [{ data }, saldos, { data: invs }] = await Promise.all([
     insforge.database
@@ -32,6 +34,7 @@ export default async function ClientesPage({
       initial={(data ?? []) as unknown as Customer[]}
       saldos={saldos}
       isAdmin={isAdmin}
+      puedeCredito={puedeCredito}
       inventarios={(invs ?? []) as { id: string; name: string }[]}
       initialQuery={q ?? ""}
     />

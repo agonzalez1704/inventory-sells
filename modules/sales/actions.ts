@@ -131,6 +131,8 @@ export async function registerLoan(
   descuentoPct?: number | null,
   /** "Importe": cash left as guarantee, at least the note's total. */
   importeCents?: number | null,
+  /** An accepted credit authorization: lets this exact note past the limit once. */
+  autorizacionId?: string | null,
 ): Promise<ActionResult<{ saleId: string }>> {
   // Returned, not thrown: "crédito bloqueado: …" must reach the till intact
   // (Next redacts thrown messages in production).
@@ -151,6 +153,7 @@ export async function registerLoan(
       p_note: note?.trim() || null,
       ...(descuentoPct != null ? { p_descuento_pct: descuentoPct } : {}),
       ...(importeCents ? { p_importe_cents: Math.round(importeCents) } : {}),
+      ...(autorizacionId ? { p_autorizacion_id: autorizacionId } : {}),
     });
 
     if (error)

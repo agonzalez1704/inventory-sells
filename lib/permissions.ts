@@ -27,6 +27,7 @@ export const PERMISOS = [
   "facturar",
   "devoluciones",
   "garantias_aprobar",
+  "credito_autorizar",
   "usuarios_gestionar",
 ] as const;
 
@@ -68,6 +69,7 @@ export const CATALOGO_PERMISOS: {
       { key: "caja_cuadre", label: "Cuadrar la caja", desc: "Cuadre del día: ver cuánto debería haber, contar, cerrar el día y revisar diferencias. Sin ver el corte ni los reportes." },
       { key: "facturar", label: "Facturar", desc: "Emitir CFDI." },
       { key: "devoluciones", label: "Devoluciones y anulaciones", desc: "Devolver productos y anular ventas." },
+      { key: "credito_autorizar", label: "Autorizar crédito", desc: "Aceptar o rechazar notas que pasan el límite del cliente, liberar crédito, y cambiar límites, plazos y deudas de inicio. Ve el historial de crédito." },
       { key: "garantias_aprobar", label: "Aprobar garantías", desc: "Decidir qué se le da al cliente. Quien reporta la garantía no la aprueba." },
     ],
   },

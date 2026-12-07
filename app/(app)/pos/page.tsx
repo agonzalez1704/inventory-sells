@@ -1,3 +1,4 @@
+import { MARCA } from "@/lib/marca";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { requirePagePermiso, getPermisos } from "@/lib/auth/profile";
 import { getPrecioBasePos } from "@/modules/sales/pos-prefs";
@@ -19,6 +20,9 @@ export default async function PosPage() {
   const verCostos = perms.has("admin_total") || perms.has("costos_ver");
   const esAdmin = perms.has("admin_total");
   const puedeCotizar = esAdmin || perms.has("cotizar");
+  // Credit over the limit: who releases it, and who has to ask (Ruli asks live).
+  const puedeLiberar = esAdmin || perms.has("credito_autorizar");
+  const pideAutorizacion = MARCA.id === "ruli" && !puedeLiberar;
   const insforge = await createInsForgeServerClient();
 
   // The first screenful, not the catalog. Shipping every active product was
@@ -107,6 +111,8 @@ export default async function PosPage() {
       inventariosAjenos={ajenos}
       inventariosConsulta={consulta}
       esAdmin={esAdmin}
+      puedeLiberar={puedeLiberar}
+      pideAutorizacion={pideAutorizacion}
       puedeCotizar={puedeCotizar}
       garantia={terminosGarantia(tienda)}
       encabezado={encabezadoTicket(tienda)}

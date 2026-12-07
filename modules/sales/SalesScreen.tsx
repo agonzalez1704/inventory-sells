@@ -63,6 +63,7 @@ import { useLongPress } from "./useLongPress";
 import type { PrecioBase } from "./pos-prefs";
 import { registerSale, registerLoan, type PagoSplit } from "./actions";
 import { liberarCreditoHoy, pedirLiberacion } from "@/modules/customers/actions";
+import { solicitarAutorizacion, cancelarAutorizacion } from "@/modules/credito/actions";
 import { unwrap } from "@/lib/errors";
 import { Modal } from "@/components/ui/modal";
 
@@ -310,6 +311,8 @@ export function SalesScreen({
   inventariosAjenos: inventariosAjenosProp = {},
   inventariosConsulta = {},
   esAdmin = false,
+  puedeLiberar = false,
+  pideAutorizacion = false,
   puedeCotizar = false,
   garantia = null,
   encabezado = null,
@@ -333,6 +336,10 @@ export function SalesScreen({
   inventariosConsulta?: Record<string, string>;
   /** Manual discount is the admin's call; the RPC enforces it too. */
   esAdmin?: boolean;
+  /** Dueño or encargado: releases a blocked customer's credit right here. */
+  puedeLiberar?: boolean;
+  /** Ruli seller: a blocked note asks the dueños/encargados and waits live. */
+  pideAutorizacion?: boolean;
   puedeCotizar?: boolean;
   /** Warranty terms printed on every ticket (Configuración → Tienda). */
   garantia?: string | null;
@@ -355,6 +362,10 @@ export function SalesScreen({
   /** Why the credit note was refused (credit blocked / overdue / limit). */
   const [bloqueo, setBloqueo] = useState<string | null>(null);
   const [enBloqueo, startBloqueo] = useTransition();
+  /** The live request while a dueño/encargado decides. */
+  const [aut, setAut] = useState<{ id: string; estado: "pendiente" | "rechazada"; por?: string | null } | null>(null);
+  /** Accepted request to send with the next submit (used once). */
+  const autAceptada = useRef<string | null>(null);
   const [customer, setCustomer] = useState<PosCustomer>(mostrador);
   const [note, setNote] = useState("");
   // "Importe": cash guarantee left with a credit note. Pesos as typed.
@@ -746,10 +757,12 @@ export function SalesScreen({
       encabezado,
     };
 
+    const autorizacionUsada = autAceptada.current;
+    autAceptada.current = null;
     startTransition(async () => {
       try {
         const { saleId } = esFiado
-          ? unwrap(await registerLoan(items, customer.is_system ? null : customer.id, note, manual, importeCents || null))
+          ? unwrap(await registerLoan(items, customer.is_system ? null : customer.id, note, manual, importeCents || null, autorizacionUsada))
           : await registerSale(items, pm, customer.id, pagos, manual);
 
         // Transfer proof rides AFTER the sale: its failure downgrades a toast,
@@ -782,8 +795,11 @@ export function SalesScreen({
         const msg = err instanceof Error ? err.message : "Error al registrar";
         // The credit rule said no: explain it and offer the ways out instead
         // of a toast that vanishes.
-        if (esFiado && /^crédito bloqueado:/i.test(msg)) setBloqueo(msg.replace(/^crédito bloqueado:\s*/i, ""));
-        else toast.error(msg);
+        if (esFiado && /^crédito bloqueado:/i.test(msg)) {
+          setBloqueo(msg.replace(/^crédito bloqueado:\s*/i, ""));
+          // Ruli: the dueños and encargados hear about it right away.
+          if (pideAutorizacion && !customer.is_system) pedirAutorizacion(items, manual);
+        } else toast.error(msg);
       }
     });
   }
@@ -796,6 +812,61 @@ export function SalesScreen({
       submit();
     });
   }
+
+  function pedirAutorizacion(items: { product_id: string; qty: number }[], manual: number | null) {
+    startBloqueo(async () => {
+      const r = await solicitarAutorizacion(customer.id, items, manual);
+      if (!r.ok) return void toast.error(r.error);
+      if (r.data.id) setAut({ id: r.data.id, estado: "pendiente" });
+      else {
+        // Not blocked anymore (a payment came in meanwhile): just save it.
+        setBloqueo(null);
+        submit();
+      }
+    });
+  }
+
+  function cerrarBloqueo() {
+    if (aut?.estado === "pendiente") void cancelarAutorizacion(aut.id);
+    setAut(null);
+    setBloqueo(null);
+  }
+
+  // Waiting for the answer: poll the request; accepted saves the note at once.
+  const submitRef = useRef(submit);
+  useEffect(() => {
+    submitRef.current = submit;
+  });
+  useEffect(() => {
+    if (aut?.estado !== "pendiente") return;
+    const id = aut.id;
+    let vivo = true;
+    const t = setInterval(async () => {
+      try {
+        const r = await fetch(`/api/credito/autorizaciones?id=${id}`, { cache: "no-store" });
+        const e = r.ok ? ((await r.json()) as { estado: string; resuelta_por: string | null } | null) : null;
+        if (!vivo || !e) return;
+        if (e.estado === "aceptada") {
+          vivo = false;
+          setAut(null);
+          setBloqueo(null);
+          toast.success(`${e.resuelta_por || "Encargado"} autorizó el crédito`);
+          autAceptada.current = id;
+          submitRef.current();
+        } else if (e.estado === "rechazada") {
+          setAut({ id, estado: "rechazada", por: e.resuelta_por });
+        } else if (e.estado !== "pendiente") {
+          setAut(null);
+        }
+      } catch {
+        // offline: next tick
+      }
+    }, 2_000);
+    return () => {
+      vivo = false;
+      clearInterval(t);
+    };
+  }, [aut]);
 
   function pedirAlAdmin() {
     startBloqueo(async () => {
@@ -942,7 +1013,7 @@ export function SalesScreen({
 
         <div className="space-y-2.5 px-4 pt-1 pb-3">
           <CustomerPicker customers={customers} value={customer} onChange={(c) => setCustomer(c as PosCustomer)} />
-          {!customer.is_system && <ResumenClienteChip customerId={customer.id} puedeLiberar={esAdmin} />}
+          {!customer.is_system && <ResumenClienteChip customerId={customer.id} puedeLiberar={puedeLiberar} />}
           {mode === "prestamo" && (
             <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
               <p className="text-sm font-semibold text-amber-900 dark:text-amber-200">Se registra como nota de crédito</p>
@@ -1446,14 +1517,14 @@ export function SalesScreen({
       />
 
       {bloqueo && (
-        <Modal open onClose={() => setBloqueo(null)} title="No se puede dejar a crédito" className="max-w-md">
+        <Modal open onClose={cerrarBloqueo} title={aut?.estado === "pendiente" ? "Esperando autorización" : "No se puede dejar a crédito"} className="max-w-md">
           <div className="space-y-3">
             <p className="text-sm font-medium">{customer.nombre}</p>
             <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200">{bloqueo}</p>
             <div className="flex flex-col gap-2">
               <Button
                 onClick={() => {
-                  setBloqueo(null);
+                  cerrarBloqueo();
                   setMode("venta");
                   setPaymentOpen(true);
                 }}
@@ -1461,10 +1532,29 @@ export function SalesScreen({
               >
                 Cobrar de contado
               </Button>
-              {esAdmin ? (
+              {puedeLiberar ? (
                 <Button variant="secondary" onClick={liberarYGuardar} loading={enBloqueo}>
                   Liberar por hoy y guardar la nota
                 </Button>
+              ) : pideAutorizacion ? (
+                aut?.estado === "pendiente" ? (
+                  <p role="status" className="flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+                    <span className="size-3 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                    Se avisó a los dueños y encargados. Al autorizar, la nota se guarda sola.
+                  </p>
+                ) : aut?.estado === "rechazada" ? (
+                  <p role="status" className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-200">
+                    {aut.por || "El encargado"} rechazó el crédito.
+                  </p>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    onClick={() => pedirAutorizacion(lines.map((l) => ({ product_id: l.product.id, qty: l.qty })), esAdmin && descManual != null ? descManual : null)}
+                    loading={enBloqueo}
+                  >
+                    Pedir autorización
+                  </Button>
+                )
               ) : (
                 <>
                   <Button variant="secondary" onClick={pedirAlAdmin} loading={enBloqueo}>

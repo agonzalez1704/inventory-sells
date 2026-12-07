@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { AppShell } from "@/components/app-shell";
-import { permisosParaNav } from "@/lib/auth/profile";
+import { permisosParaNav, getPermisos } from "@/lib/auth/profile";
+import { MARCA } from "@/lib/marca";
+import { AutorizacionesPendientes } from "@/modules/credito/AutorizacionesPendientes";
 import { redirect } from "next/navigation";
 import { ensureProfile } from "@/lib/auth/profile";
 import { usuarioTieneAcceso } from "@/lib/auth/allowlist";
@@ -40,6 +42,12 @@ async function Gate({ children }: { children: React.ReactNode }) {
 
   // Nudge admins to configure the business info (needed by the WhatsApp agent).
   const necesitaConfig = isAdmin && (await getNegocioInfo()) === "";
+  // Ruli: dueños and encargados answer credit requests from any screen.
+  let autorizaCredito = false;
+  if (MARCA.id === "ruli") {
+    const p = await getPermisos(userId);
+    autorizaCredito = p.has("admin_total") || p.has("credito_autorizar");
+  }
 
   return (
     <>
@@ -54,6 +62,7 @@ async function Gate({ children }: { children: React.ReactNode }) {
       {children}
       {/* Every staff member, not just admins — anyone can hit a stale action. */}
       <VersionWatcher />
+      {autorizaCredito && <AutorizacionesPendientes />}
     </>
   );
 }

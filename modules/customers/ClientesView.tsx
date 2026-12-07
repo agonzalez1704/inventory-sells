@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
@@ -30,6 +30,8 @@ import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { formatMXN } from "@/lib/money";
 import { SaldoModal } from "./SaldoModal";
+import { HistorialCreditoModal } from "@/modules/credito/HistorialCredito";
+import { saldoInicialDe, guardarSaldoInicial, type SaldoInicialActual } from "@/modules/credito/actions";
 import { ResumenClienteChip } from "./ResumenClienteChip";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -95,6 +97,7 @@ export function ClientesView({
   initial,
   saldos = {},
   isAdmin = false,
+  puedeCredito = false,
   inventarios = [],
   initialQuery = "",
 }: {
@@ -107,6 +110,8 @@ export function ClientesView({
   saldos?: Record<string, number>;
   /** Merging moves history between records, so it is the admin's call. */
   isAdmin?: boolean;
+  /** Dueño or encargado: credit limits, blocks, initial debt, credit history. */
+  puedeCredito?: boolean;
 }) {
   const [verSaldo, setVerSaldo] = useState<Customer | null>(null);
   const totalSaldo = Object.values(saldos).reduce((s, n) => s + n, 0);
@@ -190,7 +195,7 @@ export function ClientesView({
               c={c}
               saldo={saldos[c.id] ?? 0}
               ruta={c.inventory_id ? invNombre.get(c.inventory_id) ?? null : null}
-              puedeLiberar={isAdmin}
+              puedeLiberar={RULI ? puedeCredito : isAdmin}
               onEdit={() => setEditar(c)}
               onVerSaldo={() => setVerSaldo(c)}
               onFusionar={isAdmin ? () => setFusionar(c) : undefined}
@@ -207,9 +212,9 @@ export function ClientesView({
           onClose={() => setVerSaldo(null)}
         />
       )}
-      {nuevo && <ClienteModal inventarios={inventarios} isAdmin={isAdmin} onClose={() => setNuevo(false)} />}
+      {nuevo && <ClienteModal inventarios={inventarios} isAdmin={isAdmin} puedeCredito={puedeCredito} onClose={() => setNuevo(false)} />}
       {editar && (
-        <ClienteModal cliente={editar} inventarios={inventarios} isAdmin={isAdmin} onClose={() => setEditar(null)} />
+        <ClienteModal cliente={editar} inventarios={inventarios} isAdmin={isAdmin} puedeCredito={puedeCredito} onClose={() => setEditar(null)} />
       )}
       {fusionar && (
         <FusionModal
@@ -417,15 +422,22 @@ function ClienteModal({
   cliente,
   inventarios,
   isAdmin,
+  puedeCredito,
   onClose,
 }: {
   cliente?: Customer;
   inventarios: InventarioOpcion[];
   isAdmin: boolean;
+  puedeCredito: boolean;
   onClose: () => void;
 }) {
   const router = useRouter();
   const esEdit = !!cliente;
+  // Ruli: a seller doesn't set or see credit terms (the database refuses too).
+  const verCredito = !RULI || puedeCredito;
+  const verBloqueo = RULI ? puedeCredito : isAdmin;
+  const verDeuda = RULI && puedeCredito;
+  const [historial, setHistorial] = useState(false);
   const [nombre, setNombre] = useState(cliente?.nombre ?? "");
   const [telefono, setTelefono] = useState(cliente?.telefono ?? "");
   const [email, setEmail] = useState(cliente?.email ?? "");
@@ -448,7 +460,8 @@ function ClienteModal({
   const [inventoryId, setInventoryId] = useState(cliente?.inventory_id ?? "");
   const [formaPago, setFormaPago] = useState<FormaPago | "">(cliente?.forma_pago ?? "");
   const [bloqueo, setBloqueo] = useState(cliente?.bloqueo_motivo ?? "");
-  // Debt the customer already carries (Ruli, new customers only).
+  // Debt the customer already carries (Ruli). Editing loads the open one.
+  const [saldoActual, setSaldoActual] = useState<SaldoInicialActual | null>(null);
   const [deuda, setDeuda] = useState("");
   const [deudaFecha, setDeudaFecha] = useState(hoyMX);
   const [deudaVence, setDeudaVence] = useState<string | null>(null); // null = fecha + plazo
@@ -458,6 +471,17 @@ function ClienteModal({
     return d != null && !Number.isNaN(d) && deudaFecha ? sumarDias(deudaFecha, d) : "";
   })();
   const vence = deudaVence ?? venceAuto;
+  useEffect(() => {
+    if (!verDeuda || !cliente) return;
+    saldoInicialDe(cliente.id).then((r) => {
+      if (!r.ok || !r.data) return;
+      setSaldoActual(r.data);
+      setDeuda(String(r.data.monto_cents / 100));
+      setDeudaFecha(r.data.fecha);
+      setDeudaVence(r.data.vence ?? "");
+      setDeudaNota(r.data.nota ?? "");
+    });
+  }, [verDeuda, cliente]);
   // Field → message from the schema; cleared field by field as it is edited.
   const [errores, setErrores] = useState<Record<string, string>>({});
   const [pending, start] = useTransition();
@@ -500,7 +524,7 @@ function ClienteModal({
     setErrores({});
 
     let saldo: SaldoInicial | null = null;
-    if (!esEdit && deuda.trim()) {
+    if (verDeuda && deuda.trim()) {
       const monto = pesosACentavos(deuda);
       if (!monto || Number.isNaN(monto)) return toast.error("El monto de la deuda es inválido");
       if (!deudaFecha || deudaFecha > hoyMX()) return toast.error("La fecha de la deuda no puede ser futura");
@@ -518,6 +542,10 @@ function ClienteModal({
       try {
         if (esEdit) {
           unwrap(await editarCliente(cliente!.id, payload));
+          const a = saldoActual;
+          const cambio = saldo && (!a || a.monto_cents !== saldo.monto_cents || a.fecha !== saldo.fecha
+            || (a.vence ?? null) !== saldo.vence || (a.nota ?? null) !== saldo.nota);
+          if (saldo && cambio) unwrap(await guardarSaldoInicial(cliente!.id, a?.id ?? null, saldo));
           if (extraPendiente)
             await agregarTelefono(cliente!.id, extraPendiente, etiquetaExtra || null);
         } else {
@@ -614,6 +642,7 @@ function ClienteModal({
             {err("descuento_pct")}
           </label>
         </div>
+        {verCredito && (
         <div className="grid grid-cols-2 gap-2">
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-muted-foreground">
@@ -640,6 +669,7 @@ function ClienteModal({
             {err("credito_limite_cents")}
           </label>
         </div>
+        )}
         {RULI && (
           <>
             <div className="grid grid-cols-2 gap-2">
@@ -688,9 +718,12 @@ function ClienteModal({
             </label>
           </>
         )}
-        {RULI && !esEdit && (
+        {verDeuda && (
           <fieldset className="space-y-2 rounded-xl border border-border p-3">
             <legend className="px-1 text-xs font-medium text-muted-foreground">Deuda de inicio (opcional)</legend>
+            {saldoActual && saldoActual.pagado_cents > 0 && (
+              <p className="text-xs text-muted-foreground">Ya abonó {formatMXN(saldoActual.pagado_cents)}: el monto no puede quedar abajo de eso.</p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-muted-foreground">Monto que debe $</span>
@@ -711,10 +744,10 @@ function ClienteModal({
             </div>
           </fieldset>
         )}
-        {isAdmin && (
+        {verBloqueo && (
           <label className="block">
             <span className="mb-1 block text-xs font-medium text-muted-foreground">
-              Bloquear crédito (motivo) — solo admin
+              Bloquear crédito (motivo)
             </span>
             <Input
               {...inv("bloqueo_motivo")} value={bloqueo}
@@ -745,6 +778,11 @@ function ClienteModal({
           />
         )}
         <div className="flex justify-end gap-2 border-t border-border pt-3">
+          {esEdit && verDeuda && (
+            <Button variant="ghost" className="mr-auto" onClick={() => setHistorial(true)} disabled={pending}>
+              Historial de crédito
+            </Button>
+          )}
           <Button variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
@@ -753,6 +791,9 @@ function ClienteModal({
           </Button>
         </div>
       </div>
+      {historial && cliente && (
+        <HistorialCreditoModal customerId={cliente.id} nombre={cliente.nombre} onClose={() => setHistorial(false)} />
+      )}
     </Modal>
   );
 }
