@@ -193,9 +193,11 @@ export async function pedirLiberacion(customerId: string, motivo: string): Promi
   });
 }
 
-// The unique index on numero and the phone triggers both say "duplicate".
+// The unique indexes on numero and on the principal phone both say "duplicate".
 function mensajeGuardar(msg: string | undefined, fallback: string): string {
   if (/customers_numero_key/i.test(msg ?? "")) return "Ese número de cliente ya lo tiene otro cliente";
+  if (/customers_telefono_norm_uidx/i.test(msg ?? ""))
+    return "Ese teléfono ya es el principal de otro cliente: déjalo como número extra";
   if (/duplicate|unique/i.test(msg ?? "")) return "Ya existe un cliente con ese teléfono";
   return msg || fallback;
 }
@@ -203,9 +205,25 @@ function mensajeGuardar(msg: string | undefined, fallback: string): string {
 /** Debt the customer already carries when registered (Ruli's paper notebook). */
 export type SaldoInicial = { monto_cents: number; fecha: string; vence: string | null; nota: string | null };
 
+/** A customer's whole phone list, principal first (Ruli). */
+export type TelefonoLista = { telefono: string; etiqueta: string | null };
+
+async function guardarTelefonos(
+  insforge: Awaited<ReturnType<typeof createInsForgeServerClient>>,
+  id: string,
+  telefonos: TelefonoLista[],
+) {
+  const { error } = await insforge.database.rpc("guardar_telefonos_cliente", {
+    p_customer_id: id,
+    p_telefonos: telefonos,
+  });
+  if (error) throw new Error(mensajeGuardar(error.message, "No se guardaron los teléfonos"));
+}
+
 export async function crearCliente(
   input: CustomerInput,
   saldo?: SaldoInicial | null,
+  telefonos?: TelefonoLista[],
 ): Promise<ActionResult<{ id: string }>> {
   return attempt("crearCliente", async () => {
     const { userId } = await auth();
@@ -220,6 +238,7 @@ export async function crearCliente(
 
     if (error) throw new Error(mensajeGuardar(error.message, "Error al crear el cliente"));
     const id = (data as { id: string }).id;
+    if (telefonos) await guardarTelefonos(insforge, id, telefonos);
     if (saldo) {
       const { error: e2 } = await insforge.database.rpc("registrar_saldo_inicial", {
         p_customer_id: id,
@@ -234,7 +253,11 @@ export async function crearCliente(
   });
 }
 
-export async function editarCliente(id: string, input: CustomerInput): Promise<ActionResult> {
+export async function editarCliente(
+  id: string,
+  input: CustomerInput,
+  telefonos?: TelefonoLista[],
+): Promise<ActionResult> {
   return attempt("editarCliente", async () => {
     const { userId } = await auth();
     if (!userId) throw new Error("No autenticado");
@@ -246,8 +269,31 @@ export async function editarCliente(id: string, input: CustomerInput): Promise<A
       .update(clean(input))
       .eq("id", id);
     if (error) throw new Error(mensajeGuardar(error.message, "Error al guardar el cliente"));
+    if (telefonos) await guardarTelefonos(insforge, id, telefonos);
     return null;
   });
+}
+
+/** Label of the principal phone ("Don Chava"). Ruli only: Fiable lacks the column. */
+export async function etiquetaPrincipal(id: string): Promise<string | null> {
+  const { userId } = await auth();
+  if (!userId) throw new Error("No autenticado");
+  const insforge = await createInsForgeServerClient();
+  const { data } = await insforge.database.from("customers").select("telefono_etiqueta").eq("id", id).maybeSingle();
+  return (data as { telefono_etiqueta: string | null } | null)?.telefono_etiqueta ?? null;
+}
+
+/** Other customers with this number: a freelance mechanic works for several. */
+export async function otrosConTelefono(
+  telefono: string,
+  excepto: string | null,
+): Promise<{ numero: number | null; nombre: string; es_principal: boolean }[]> {
+  const { userId } = await auth();
+  if (!userId) throw new Error("No autenticado");
+  if (telefono.replace(/\D/g, "").length < 10) return [];
+  const insforge = await createInsForgeServerClient();
+  const { data } = await insforge.database.rpc("clientes_con_telefono", { p_telefono: telefono, p_excepto: excepto });
+  return (data ?? []) as { numero: number | null; nombre: string; es_principal: boolean }[];
 }
 
 // Soft archive / restore (keeps history intact).
@@ -264,8 +310,8 @@ export async function archivarCliente(id: string, activo: boolean): Promise<void
   if (error) throw new Error(error.message ?? "Error al archivar");
 }
 
-// Additional phones (the primary lives in customers.telefono). DB triggers
-// enforce that a normalized number exists only once across both tables.
+// Additional phones (the primary lives in customers.telefono). A number may
+// repeat across customers (freelance mechanics), never within one.
 export async function agregarTelefono(
   customerId: string,
   telefono: string,

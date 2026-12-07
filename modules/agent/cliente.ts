@@ -23,6 +23,8 @@ export async function detectarCliente(telefono: string): Promise<ClienteDetectad
       .from("customer_phones_all")
       .select("customer_id")
       .like("telefono_norm", `%${last10}`)
+      // A freelance mechanic can be in several workshops: his own record first.
+      .order("es_principal", { ascending: false })
       .limit(1);
     const customerId = (hit as { customer_id: string }[] | null)?.[0]?.customer_id;
     if (!customerId) return null;
