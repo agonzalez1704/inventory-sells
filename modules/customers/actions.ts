@@ -9,7 +9,7 @@ import { getProfile } from "@/lib/auth/profile";
 import { CUSTOMER_COLS } from "./cols";
 import { customerInputSchema } from "./schema";
 
-export type CustomerTipo = "publico" | "mayoreo" | "tecnico";
+export type CustomerTipo = "publico" | "mayoreo" | "tecnico" | "taller";
 export type FormaPago = "contado" | "contra_entrega" | "credito";
 
 

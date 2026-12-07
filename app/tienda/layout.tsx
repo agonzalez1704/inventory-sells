@@ -27,10 +27,9 @@ const display = Poppins({
   display: "swap",
 });
 
-// Ruli's store wears its landing: same black, red and wide Archivo, so going
-// from the home page to the catalog doesn't feel like leaving the shop.
-// `dark` turns on every dark: variant below; .tienda-oscura (globals.css)
-// swaps the dark grays for the landing's palette.
+// Ruli's store: warm paper page with graphite text (.tienda-clara in
+// globals.css), the sign's red only for actions. Header and footer stay dark
+// (`dark tienda-oscura`) so the landing's white logo and wide Archivo carry over.
 const RULI = MARCA.id === "ruli";
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-archivo" });
 
@@ -97,7 +96,7 @@ export default async function TiendaLayout({
     <div
       className={
         RULI
-          ? `${archivo.variable} [--font-display:var(--font-archivo)] dark tienda-oscura flex min-h-screen flex-col bg-[#0b0b0c] text-foreground [font-family:var(--font-archivo),system-ui,sans-serif]`
+          ? `${archivo.variable} [--font-display:var(--font-archivo)] tienda-clara flex min-h-screen flex-col bg-[#f3f1ec] text-foreground [font-family:var(--font-archivo),system-ui,sans-serif]`
           : `${display.variable} flex min-h-screen flex-col bg-[#f5f8ff] text-foreground`
       }
     >
@@ -140,7 +139,7 @@ export default async function TiendaLayout({
 
       {/* Header */}
       <header
-        className={`sticky top-0 z-30 border-b border-border backdrop-blur-sm ${RULI ? "bg-[#0b0b0c]/85" : "bg-white/85"}`}
+        className={`sticky top-0 z-30 border-b border-border backdrop-blur-sm ${RULI ? "dark tienda-oscura bg-[#1e2226]/95 text-foreground" : "bg-white/85"}`}
       >
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 xl:max-w-7xl">
           <Wordmark />
@@ -177,7 +176,7 @@ export default async function TiendaLayout({
       <main className="flex-1">{children}</main>
 
       {/* Footer */}
-      <footer className="mt-8 border-t border-border bg-background">
+      <footer className={`mt-8 border-t border-border ${RULI ? "dark tienda-oscura bg-[#1e2226] text-foreground" : "bg-background"}`}>
         <div className="mx-auto grid max-w-6xl gap-6 px-4 py-10 sm:grid-cols-2 sm:px-6 lg:grid-cols-4">
           <div className="sm:col-span-2 lg:col-span-1">
             <Wordmark />

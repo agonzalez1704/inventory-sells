@@ -175,7 +175,7 @@ export function TiendaView({
       <div
         className={cn(
           // Desktop searches from the site header (BuscadorEncabezado).
-          "sticky top-16 -mx-4 border-b border-border/60 bg-[#f5f8ff] dark:bg-[#0b0b0c] px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:hidden",
+          "sticky top-16 -mx-4 border-b border-border/60 bg-[#f5f8ff] in-[.tienda-clara]:bg-[#f3f1ec] px-4 pb-2 pt-3 sm:-mx-6 sm:px-6 lg:hidden",
           buscando ? "z-50" : "z-20",
         )}
       >

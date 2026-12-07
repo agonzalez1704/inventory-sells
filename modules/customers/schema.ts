@@ -38,7 +38,7 @@ export const customerInputSchema = z.object({
     }, "Teléfono: de 10 a 15 dígitos"),
   email: opcional(z.email("Correo inválido")),
   descuento_pct: z.number({ error: M_DESC }).min(0, M_DESC).max(100, M_DESC),
-  tipo: z.enum(["publico", "mayoreo", "tecnico"], { error: "Tipo inválido" }),
+  tipo: z.enum(["publico", "mayoreo", "tecnico", "taller"], { error: "Tipo inválido" }),
   notas: opcional(z.string().max(500, "Notas: máximo 500 caracteres")),
   credito_dias: z.number({ error: M_DIAS }).int(M_DIAS).min(1, M_DIAS).max(365, M_DIAS).nullable(),
   credito_limite_cents: z.number({ error: M_LIMITE }).int(M_LIMITE).positive(M_LIMITE).nullable(),

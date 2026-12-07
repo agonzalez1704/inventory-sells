@@ -96,6 +96,7 @@ export default async function OrdenPage({
   const recoger = o.tipo_entrega === "recoger";
   const esTransferencia = o.metodo === "transferencia";
   const apartado = o.metodo === "sucursal";
+  const aCredito = o.metodo === "credito";
   // The window the shop granted, so the bar can show how much of it is left.
   const horasApartado = o.apartada_hasta
     ? Math.max(
@@ -122,7 +123,9 @@ export default async function OrdenPage({
           <div>
             <h1 className="text-lg font-semibold tracking-tight text-foreground [font-family:var(--font-display)]">
               {pagada
-                ? "¡Pago confirmado!"
+                ? aCredito
+                  ? "¡Cargado a tu crédito!"
+                  : "¡Pago confirmado!"
                 : vencida
                   ? "Apartado vencido"
                   : cancelada
@@ -134,7 +137,9 @@ export default async function OrdenPage({
         </div>
 
         <p className="mt-4 text-sm leading-relaxed text-muted-foreground">
-          {pagada ? (
+          {pagada && aCredito ? (
+            <>Listo, firmaste tu pedido y quedó cargado a tu cuenta. {recoger ? "Te avisamos por WhatsApp cuando esté listo para recoger." : "Lo preparamos y te avisamos por WhatsApp cuando salga."}</>
+          ) : pagada ? (
             recoger ? (
               <>Gracias, {o.nombre.split(" ")[0]}. Tu pedido está listo para recoger. Ven tú o manda tu Uber/mensajero — solo dan el folio <strong>{o.folio}</strong> al llegar.</>
             ) : (

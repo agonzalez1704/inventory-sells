@@ -80,16 +80,20 @@ function mapsUrl(u: string): string {
   return /^https?:\/\//i.test(u) ? u : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(u)}`;
 }
 
-const TIPOS: [CustomerTipo, string][] = [
+// Taller exists only in Ruli's database (20261207210000); Fiable keeps three.
+const TODOS_TIPOS: [CustomerTipo, string][] = [
   ["publico", "Público"],
   ["mayoreo", "Mayoreo"],
   ["tecnico", "Técnico"],
+  ["taller", "Taller"],
 ];
-const TIPO_LABEL = Object.fromEntries(TIPOS) as Record<CustomerTipo, string>;
-const TIPO_TONE: Record<CustomerTipo, "neutral" | "accent" | "warning"> = {
+const TIPOS = RULI ? TODOS_TIPOS : TODOS_TIPOS.filter(([t]) => t !== "taller");
+const TIPO_LABEL = Object.fromEntries(TODOS_TIPOS) as Record<CustomerTipo, string>;
+const TIPO_TONE: Record<CustomerTipo, "neutral" | "accent" | "warning" | "success"> = {
   publico: "neutral",
   mayoreo: "accent",
   tecnico: "warning",
+  taller: "success",
 };
 
 function pct(v: number | string): number {

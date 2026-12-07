@@ -8,6 +8,7 @@ import { insforgeAdmin } from "@/lib/insforge/admin";
 import { createConektaOrder, type ConektaMethod } from "@/lib/conekta";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { validarCarrito, type CartLinea } from "./checkout-actions";
+import { clientesDeTelefono, telefonoDeSesion } from "./cuenta";
 
 export type DatosCliente = {
   nombre: string;
@@ -218,6 +219,56 @@ export async function crearOrdenTransferencia(
       .update({ metodo: "transferencia" })
       .eq("id", ordenId);
     return { ordenId, folio, totalCents };
+  });
+}
+
+/**
+ * A logged-in customer charges the order to their credit, signing for it. The
+ * order reserves stock like any other; then the database turns it into a
+ * credit note for the chosen customer — only one this WhatsApp belongs to —
+ * with their price, or releases the reserve if the credit says no.
+ */
+export async function pagarACredito(
+  lineas: CartLinea[],
+  cliente: DatosCliente,
+  envio: EnvioElegido | null,
+  tipoEntrega: TipoEntrega,
+  customerId: string,
+  firma: string,
+): Promise<ActionResult<ResultadoTransferencia>> {
+  return attempt("pagarACredito", async () => {
+    const telefono = await telefonoDeSesion();
+    if (!telefono) throw new Error("Tu sesión venció. Vuelve a entrar con tu WhatsApp.");
+    const cuenta = (await clientesDeTelefono(telefono)).find((c) => c.id === customerId);
+    if (!cuenta?.credito) throw new Error("Esta cuenta no compra a crédito.");
+    if (!firma.startsWith("data:image/png;base64,")) throw new Error("Falta tu firma.");
+
+    const { ordenId, folio } = await crearOrden(lineas, cliente, tipoEntrega, envio);
+    const { error } = await insforgeAdmin.database.rpc("credito_orden_web", {
+      p_orden_id: ordenId,
+      p_customer_id: customerId,
+      p_firma: firma,
+    });
+    if (error) {
+      await insforgeAdmin.database.rpc("cancelar_orden_web", { p_orden_id: ordenId }); // returns its error, never throws
+      throw new Error((error.message ?? "No se pudo cargar a tu crédito").replace(/^crédito bloqueado: /, "Tu crédito no alcanza: "));
+    }
+    const { data } = await insforgeAdmin.database
+      .from("ordenes_web")
+      .select("total_cents")
+      .eq("id", ordenId)
+      .single();
+
+    after(() =>
+      notifyAdmins("venta", {
+        title: "Pedido a crédito",
+        body: `${folio}: ${cuenta.nombre} firmó su pedido en la tienda. Prepáralo.`,
+        url: "/pedidos",
+        tag: `credito-${ordenId}`,
+        icon: MARCA.icono,
+      }),
+    );
+    return { ordenId, folio, totalCents: Number((data as { total_cents: number } | null)?.total_cents ?? 0) };
   });
 }
 

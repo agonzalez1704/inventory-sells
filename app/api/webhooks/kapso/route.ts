@@ -8,6 +8,7 @@ import { resolverRemitente, etiqueta } from "@/modules/agent/identidad";
 import { getAgenteActivo, getAsesores } from "@/modules/config/lib";
 import { enviarTexto, descargarMedia } from "@/lib/kapso";
 import { mandarFotos } from "@/modules/agent/fotos";
+import { verificarEntradaTienda } from "@/modules/tienda/entrada-wa";
 
 export const maxDuration = 60;
 
@@ -140,6 +141,14 @@ export async function POST(req: Request) {
     return new Response(null, { status: 200 });
   }
   const { clave, telefono, bsuid } = remitente;
+  // A store login: the customer sends the code the checkout showed them.
+  // Answered here, before the agent or a paused conversation can swallow it.
+  const entradaTienda = telefono && texto ? await verificarEntradaTienda(telefono, texto) : null;
+  if (entradaTienda) {
+    await enviarTexto(phoneNumberId, telefono!, entradaTienda, bsuid).catch(() => {});
+    return new Response(null, { status: 200 });
+  }
+
   // What goes in the thread: the staff must see that a photo came in.
   const entrada = texto || `[${tipoSinTexto}]`;
 

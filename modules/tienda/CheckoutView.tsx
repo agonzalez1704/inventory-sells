@@ -29,6 +29,13 @@ import { esConekta, type MetodoPago } from "./pago-const";
 import { apartarEnSucursal, crearOrdenYPagar, crearOrdenTransferencia } from "./pago-actions";
 import { validarCarrito, cotizarParaCP, lugarDeCP, type Resumen, type OpcionEnvio } from "./checkout-actions";
 import { MAX_POR_PRODUCTO } from "./AddToCart";
+import { MARCA } from "@/lib/marca";
+import { pagarACredito } from "./pago-actions";
+import { miCuenta, type Cuenta } from "./cuenta-actions";
+import { CuentaActiva, ElegirPago, EntrarCuenta, PagoCredito } from "./CuentaCheckout";
+
+// Customer accounts (login by WhatsApp, buy on credit) exist only in Ruli.
+const CUENTAS = MARCA.id === "ruli";
 
 const ESTADOS = [
   "Aguascalientes", "Baja California", "Baja California Sur", "Campeche",
@@ -87,6 +94,25 @@ export function CheckoutView() {
   const [pagando, setPagando] = useState(false);
   const [errPago, setErrPago] = useState<string | null>(null);
 
+  // Cuenta de cliente
+  const [cuenta, setCuenta] = useState<Cuenta>(null);
+  const [cuentaLista, setCuentaLista] = useState(!CUENTAS);
+  const [clienteId, setClienteId] = useState<string | null>(null);
+  const [usarCredito, setUsarCredito] = useState(true);
+  const [firma, setFirma] = useState<string | null>(null);
+  const [acepto, setAcepto] = useState(false);
+  useEffect(() => {
+    if (CUENTAS) miCuenta().then(setCuenta).catch(() => {}).finally(() => setCuentaLista(true));
+  }, []);
+  const clienteSel = cuenta?.clientes.find((c) => c.id === clienteId) ?? cuenta?.clientes[0] ?? null;
+  // Logging in fills the data they'd otherwise type.
+  useEffect(() => {
+    if (!cuenta || !clienteSel) return;
+    setNombre((x) => x || clienteSel.nombre);
+    setTelefono((x) => x || cuenta.telefono);
+    setEmail((x) => x || clienteSel.email || "");
+  }, [cuenta, clienteSel]);
+
   // Re-price against the catalog whenever the pieces change — the cart is
   // localStorage and can be stale, and the steppers here change it. Quietly
   // after the first load: a spinner on every tap would blank the page.
@@ -124,7 +150,15 @@ export function CheckoutView() {
   const piezasFisicas = lineas.filter((l) => !l.es_dropship).reduce((s, l) => s + l.qty, 0);
   const hayDropship = lineas.some((l) => l.es_dropship);
   const soloDropship = hayDropship && piezasFisicas === 0;
-  const total = subtotal + (recoger ? 0 : (envio?.totalCents ?? 0));
+  const credito = !apartar && !!clienteSel?.credito && usarCredito;
+  // On credit they pay their customer price; the database applies the same rule.
+  const pct = credito ? clienteSel!.descuento_pct : 0;
+  const subtotalCliente = lineas.reduce((s, l) => s + Math.round((l.precio_cents * (100 - pct)) / 100) * l.qty, 0);
+  const descuento = subtotal - subtotalCliente;
+  const total = subtotalCliente + (recoger ? 0 : (envio?.totalCents ?? 0));
+  const cred = clienteSel?.credito;
+  const creditoAlcanza =
+    !!cred && !cred.bloqueo && (cred.limite_cents == null || cred.limite_cents - cred.deuda_cents >= total);
 
   // A quote is for one address and one parcel: either changing voids it.
   useEffect(() => {
@@ -168,7 +202,11 @@ export function CheckoutView() {
       tarjeta.mes.length >= 1 &&
       tarjeta.anio.length === 4 &&
       tarjeta.cvc.length >= 3);
-  const listo = datosListos && lineas.length > 0 && (apartar || (direccionLista && envioListo && tarjetaLista));
+  const creditoListo = !!firma && acepto && creditoAlcanza;
+  const listo =
+    datosListos &&
+    lineas.length > 0 &&
+    (apartar || (direccionLista && envioListo && (credito ? creditoListo : tarjetaLista)));
 
   const falta = !datosListos
     ? "Completa nombre, WhatsApp y correo"
@@ -176,13 +214,21 @@ export function CheckoutView() {
       ? "Completa la dirección de envío"
       : !apartar && !envioListo
         ? "Cotiza el envío para continuar"
-        : !apartar && !tarjetaLista
-          ? "Completa los datos de la tarjeta"
-          : null;
+        : credito && !creditoAlcanza
+          ? "Tu crédito no alcanza: paga de contado"
+          : credito && !firma
+            ? "Firma para cargarlo a tu cuenta"
+            : credito && !acepto
+              ? "Marca que aceptas el cargo"
+              : !apartar && !credito && !tarjetaLista
+                ? "Completa los datos de la tarjeta"
+                : null;
 
   const cta = apartar
     ? (etiqueta?.cta ?? "Apartar mis piezas")
-    : metodo === "card"
+    : credito
+      ? `Firmar y cargar ${formatPrecio(total)}`
+      : metodo === "card"
       ? `Pagar ${formatPrecio(total)}`
       : metodo === "spei"
         ? "Generar CLABE"
@@ -215,6 +261,17 @@ export function CheckoutView() {
         recoger || !envio
           ? null
           : { proveedor: envio.proveedor, servicio: envio.servicio, totalCents: envio.totalCents, dias: envio.dias };
+
+      if (credito && clienteSel && firma) {
+        const r = await pagarACredito(piezas, cliente, envioElegido, e.tipo, clienteSel.id, firma);
+        if (!r.ok) {
+          setErrPago(r.error);
+          return;
+        }
+        clear();
+        router.push(`/tienda/orden/${r.data.ordenId}`);
+        return;
+      }
 
       // Direct transfer: no Conekta. Reserve and show the bank data; an admin
       // confirms the deposit.
@@ -340,6 +397,19 @@ export function CheckoutView() {
 
       <div className="mt-4 lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
         <div className="space-y-4">
+          {CUENTAS && cuentaLista && !cuenta && <EntrarCuenta onListo={setCuenta} />}
+          {cuenta && clienteSel && (
+            <CuentaActiva
+              clientes={cuenta.clientes}
+              elegido={clienteSel}
+              onElegir={(id) => {
+                setClienteId(id);
+                setFirma(null);
+                setAcepto(false);
+              }}
+              onSalir={() => setCuenta(null)}
+            />
+          )}
           <Seccion>
             <ul className="divide-y divide-border">
               {lineas.map((l) => (
@@ -554,7 +624,20 @@ export function CheckoutView() {
           )}
 
           {/* Only when something is paid online: a hold is charged at the counter. */}
-          {!apartar && <PagoSection metodo={metodo} setMetodo={setMetodo} tarjeta={tarjeta} setTarjeta={setTarjeta} />}
+          {!apartar && clienteSel?.credito ? (
+            <Seccion titulo="¿Cómo pagas?">
+              <ElegirPago credito={usarCredito} onCambio={setUsarCredito} />
+              <div className="mt-4">
+                {usarCredito ? (
+                  <PagoCredito cliente={clienteSel} total={total} onFirma={setFirma} acepto={acepto} setAcepto={setAcepto} />
+                ) : (
+                  <PagoSection metodo={metodo} setMetodo={setMetodo} tarjeta={tarjeta} setTarjeta={setTarjeta} />
+                )}
+              </div>
+            </Seccion>
+          ) : (
+            !apartar && <PagoSection metodo={metodo} setMetodo={setMetodo} tarjeta={tarjeta} setTarjeta={setTarjeta} />
+          )}
         </div>
 
         <aside className="mt-4 lg:sticky lg:top-20 lg:mt-0 lg:self-start">
@@ -562,6 +645,9 @@ export function CheckoutView() {
             <h2 className="text-[15px] font-semibold text-foreground">Resumen</h2>
             <dl className="mt-3 space-y-2 text-sm">
               <Fila k={`Piezas (${lineas.reduce((s, l) => s + l.qty, 0)})`} v={formatPrecio(subtotal)} />
+              {descuento > 0 && (
+                <Fila k="Tu precio de cliente" v={<span className="font-medium text-green-700">−{formatPrecio(descuento)}</span>} />
+              )}
               <Fila
                 k={entregaResumen}
                 v={
@@ -576,6 +662,7 @@ export function CheckoutView() {
                   )
                 }
               />
+              {credito && <Fila k="Pago" v="A tu crédito" />}
               {apartar && (
                 <>
                   <Fila k="Apartado" v={etiqueta ? etiqueta.plazo : "—"} />
