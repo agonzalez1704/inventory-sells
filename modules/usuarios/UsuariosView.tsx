@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/use-confirm";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Modal } from "@/components/ui/modal";
 import { CATALOGO_PERMISOS, type Permiso } from "@/lib/permissions";
 import {
@@ -155,17 +156,21 @@ export function UsuariosView({
                     <span className="ml-2 text-xs text-muted-foreground">{u.email ?? "Sin correo"}</span>
                   </td>
                   <td className="px-4 py-2.5">
-                    <select
+                    <Select
                       value={u.role_id ?? ""}
                       disabled={pending}
-                      onChange={(e) => reasignar(u.id, e.target.value)}
-                      className="h-9 rounded-lg border border-border bg-background px-2.5 text-sm outline-hidden focus:ring-2 focus:ring-ring/40"
+                      onValueChange={(v) => v && reasignar(u.id, String(v))}
+                      items={{ "": "Sin rol", ...Object.fromEntries(roles.map((r) => [r.id, r.name])) }}
                     >
-                      {!u.role_id && <option value="">Sin rol</option>}
-                      {roles.map((r) => (
-                        <option key={r.id} value={r.id}>{r.name}</option>
-                      ))}
-                    </select>
+                      <SelectTrigger aria-label={`Rol de ${u.full_name || u.email || "usuario"}`} className="w-44 lg:h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {roles.map((r) => (
+                          <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </td>
                   {sucursales.length > 0 && (
                     <td className="px-4 py-2.5">
@@ -321,18 +326,21 @@ function InvitarModal({ roles, onClose }: { roles: RolRow[]; onClose: () => void
           />
         </div>
         <div>
-          <label className="mb-1 block text-sm font-medium">Rol</label>
-          <select
+          <span className="mb-1 block text-sm font-medium">Rol</span>
+          <Select
             value={roleId}
-            onChange={(e) => setRoleId(e.target.value)}
-            className="h-10 w-full rounded-lg border border-border bg-background px-3 text-base sm:text-sm"
+            onValueChange={(v) => setRoleId(String(v ?? ""))}
+            items={Object.fromEntries(roles.map((r) => [r.id, r.name]))}
           >
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Rol">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {roles.map((r) => (
+                <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <p className="text-xs text-muted-foreground">
           Le llega un correo para crear su cuenta; entra ya con el rol elegido.
