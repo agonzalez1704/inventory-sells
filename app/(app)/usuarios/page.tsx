@@ -1,4 +1,4 @@
-import { auth } from "@clerk/nextjs/server";
+import { auth, clerkClient } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { tienePermiso } from "@/lib/auth/profile";
@@ -49,6 +49,21 @@ export default async function UsuariosPage() {
     }),
   );
 
+  // The email lives in Clerk, not in profiles. One call for the whole list;
+  // if Clerk is down the table still shows, just without emails.
+  const ids = ((usersData ?? []) as { id: string }[]).map((u) => u.id);
+  const correos = new Map<string, string>();
+  // No ids = no filter: Clerk would list every account, so skip the call.
+  if (ids.length) {
+    try {
+      const { data } = await (await clerkClient()).users.getUserList({ userId: ids, limit: 500 });
+      for (const u of data) {
+        const c = u.primaryEmailAddress?.emailAddress ?? u.emailAddresses[0]?.emailAddress;
+        if (c) correos.set(u.id, c);
+      }
+    } catch {}
+  }
+
   const usuarios = ((usersData ?? []) as unknown as {
     id: string;
     full_name: string | null;
@@ -58,6 +73,7 @@ export default async function UsuariosPage() {
     (u): UsuarioRow => ({
       id: u.id,
       full_name: u.full_name,
+      email: correos.get(u.id) ?? null,
       role_id: u.role_id,
       roleName: u.roles?.name ?? null,
     }),

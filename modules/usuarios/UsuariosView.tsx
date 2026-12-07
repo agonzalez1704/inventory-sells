@@ -33,6 +33,7 @@ export type RolRow = {
 export type UsuarioRow = {
   id: string;
   full_name: string | null;
+  email: string | null;
   role_id: string | null;
   roleName: string | null;
 };
@@ -151,7 +152,7 @@ export function UsuariosView({
                 <tr key={u.id} className="border-b border-border/60 last:border-0">
                   <td className="px-4 py-2.5">
                     <span className="font-medium">{u.full_name || "Sin nombre"}</span>
-                    <span className="ml-2 font-mono text-xs text-muted-foreground">{u.id.slice(0, 14)}…</span>
+                    <span className="ml-2 text-xs text-muted-foreground">{u.email ?? "Sin correo"}</span>
                   </td>
                   <td className="px-4 py-2.5">
                     <select
