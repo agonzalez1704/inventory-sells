@@ -222,6 +222,9 @@ export async function responderMensaje(
   // price arrives precomputed in buscar_producto (precio_cliente_mxn) and the
   // quote RPC applies the same discount server-side — the model never does the
   // math itself.
+  // A freelance mechanic's number can sit in several customers: ask at close.
+  const opcionesCliente = cliente?.opciones ?? [];
+  let clienteElegido = false;
   if (cliente) {
     const desc = cliente.descuento_pct > 0 ? ` Tiene ${cliente.descuento_pct}% de descuento de cliente.` : "";
     system += `\n\n=== Cliente registrado ===
@@ -229,6 +232,13 @@ Este número pertenece a ${cliente.nombre} (cliente ${cliente.tipo}).${desc}
 - Salúdalo por su nombre de forma natural la primera vez que le contestes en la conversación; después ya no lo repitas en cada mensaje.
 - Si los resultados de buscar_producto traen "precio_cliente_mxn", ESE es su precio y es el que le cotizas (puedes decir "con tu descuento de cliente queda en $X"). El precio de lista solo menciónalo si te lo pide.
 - Su cotización (crear_cotizacion) ya sale con su descuento aplicado automáticamente.`;
+    if (opcionesCliente.length > 1) {
+      const nombres = opcionesCliente.map((o) => `"${o.nombre}"`).join(" y ");
+      system += `\n\n=== Número en varios clientes ===
+Este número está dado de alta en varios clientes: ${nombres}.
+- Cotiza normal. Cuando confirme que el pedido es todo, ANTES de crear_cotizacion pregúntale: "Estás dado de alta como ${nombres}, ¿en cuál lo anoto?"
+- Con su respuesta usa anotar_a_cliente y LUEGO crear_cotizacion en el mismo turno. Si ya lo eligió antes en esta conversación, usa anotar_a_cliente con ese mismo sin volver a preguntar.`;
+    }
   } else {
     system += `\n\n=== Cliente NO registrado ===
 Este número no está en el registro de clientes.
@@ -1014,6 +1024,35 @@ Este número no está en el registro de clientes.
           return { ok: true, nombre: nombre.trim() };
         },
       }),
+      ...(opcionesCliente.length > 1
+        ? {
+            anotar_a_cliente: tool({
+              description:
+                "Este número está en varios clientes: anota la cotización al que el cliente eligió. Úsala ANTES de crear_cotizacion.",
+              inputSchema: z.object({
+                cliente: z.string().min(1).describe("el cliente que eligió, como lo dijo (nombre o parte)"),
+              }),
+              execute: async ({ cliente: dijo }) => {
+                const q = dijo.toLowerCase().trim();
+                const hits = opcionesCliente.filter(
+                  (o) => o.nombre.toLowerCase().includes(q) || q.includes(o.nombre.toLowerCase()),
+                );
+                if (hits.length !== 1)
+                  return {
+                    ok: false,
+                    nota: `No quedó claro. Pregúntale de nuevo cuál: ${opcionesCliente.map((o) => o.nombre).join(", ")}.`,
+                  };
+                const { error } = await insforgeAdmin.database.rpc("asignar_cliente_cotizacion_whatsapp", {
+                  p_telefono: telefono,
+                  p_customer_id: hits[0].id,
+                });
+                if (error) return { ok: false, nota: "No se pudo cambiar el cliente; sigue y avisa que un asesor lo revisa." };
+                clienteElegido = true;
+                return { ok: true, anotado_a: hits[0].nombre, nota: "Ya va a su nombre, con su precio. Ahora usa crear_cotizacion." };
+              },
+            }),
+          }
+        : {}),
       crear_cotizacion: tool({
         description:
           "CIERRA el pedido cuando el cliente confirme que ya es todo (\"es todo\", \"nada más\", \"así está bien\"): avisa al equipo de ventas y devuelve el folio y el mismo enlace para que el cliente la autorice. La cotización ya existe desde antes — esto NO crea una nueva.",
@@ -1024,6 +1063,11 @@ Este número no está en el registro de clientes.
             return {
               ok: false,
               nota: "El pedido está vacío. Agrega primero lo que el cliente confirmó (agregar_al_pedido).",
+            };
+          if (opcionesCliente.length > 1 && !clienteElegido)
+            return {
+              ok: false,
+              nota: "Este número está en varios clientes. Pregúntale primero en cuál lo anoto y usa anotar_a_cliente.",
             };
           // The quote already exists and is up to date — closing just recaps it.
           // Sellers were pinged when it was created.

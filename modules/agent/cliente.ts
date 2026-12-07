@@ -6,6 +6,8 @@ export type ClienteDetectado = {
   nombre: string;
   tipo: string;
   descuento_pct: number;
+  /** Every customer this number belongs to, when more than one (a freelance mechanic). */
+  opciones?: { id: string; nombre: string }[];
 };
 
 // Resolve an incoming WhatsApp number to a registered customer via
@@ -19,31 +21,32 @@ export async function detectarCliente(telefono: string): Promise<ClienteDetectad
 
   try {
     // Two plain queries: the view has no FK, so a PostgREST embed can't join it.
-    const { data: hit } = await insforgeAdmin.database
+    const { data: hits } = await insforgeAdmin.database
       .from("customer_phones_all")
       .select("customer_id")
       .like("telefono_norm", `%${last10}`)
       // A freelance mechanic can be in several workshops: his own record first.
       .order("es_principal", { ascending: false })
-      .limit(1);
-    const customerId = (hit as { customer_id: string }[] | null)?.[0]?.customer_id;
-    if (!customerId) return null;
+      .limit(10);
+    const ids = [...new Set(((hits ?? []) as { customer_id: string }[]).map((h) => h.customer_id))];
+    if (!ids.length) return null;
 
-    const { data: c } = await insforgeAdmin.database
+    const { data } = await insforgeAdmin.database
       .from("customers")
       .select("id, nombre, tipo, descuento_pct, is_active, is_system")
-      .eq("id", customerId)
-      .maybeSingle();
-    const cust = c as
-      | { id: string; nombre: string; tipo: string; descuento_pct: number; is_active: boolean; is_system: boolean }
-      | null;
+      .in("id", ids);
+    type Fila = { id: string; nombre: string; tipo: string; descuento_pct: number; is_active: boolean; is_system: boolean };
     // is_system = the walk-in "Mostrador" placeholder — not a real person.
-    if (!cust?.is_active || cust.is_system) return null;
+    const vivos = ((data ?? []) as Fila[]).filter((c) => c.is_active && !c.is_system);
+    const orden = ids.flatMap((id) => vivos.filter((c) => c.id === id));
+    const cust = orden[0];
+    if (!cust) return null;
     return {
       id: cust.id,
       nombre: cust.nombre,
       tipo: cust.tipo,
       descuento_pct: Number(cust.descuento_pct) || 0,
+      ...(orden.length > 1 ? { opciones: orden.map((c) => ({ id: c.id, nombre: c.nombre })) } : {}),
     };
   } catch {
     return null; // detection is best-effort — never break the conversation
