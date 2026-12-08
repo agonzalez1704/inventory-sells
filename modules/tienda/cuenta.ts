@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { insforgeAdmin } from "@/lib/insforge/admin";
+import { MARCA } from "@/lib/marca";
 import { cargarReglas } from "@/modules/precios/actions";
 import { precioCliente } from "@/modules/precios/reglas";
 
@@ -101,11 +102,11 @@ export async function clientesDeTelefono(telefono: string): Promise<ClienteCuent
           ? {
               limite_cents: est?.limite_cents != null ? Number(est.limite_cents) : null,
               deuda_cents: Number(est?.deuda_cents ?? 0),
-              dias: c.credito_dias ?? 15,
+              dias: c.credito_dias ?? (MARCA.id === "ruli" ? 1 : 15),
               bloqueo,
             }
           : // The reason names amounts and due dates: not for this number.
-            { limite_cents: null, deuda_cents: 0, dias: c.credito_dias ?? 15, bloqueo: bloqueo && SIN_DETALLE };
+            { limite_cents: null, deuda_cents: 0, dias: c.credito_dias ?? (MARCA.id === "ruli" ? 1 : 15), bloqueo: bloqueo && SIN_DETALLE };
       }
       return {
         id: c.id,

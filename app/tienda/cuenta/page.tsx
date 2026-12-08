@@ -131,7 +131,7 @@ async function DeEncargado({ cliente }: { cliente: ClienteCuenta }) {
               <b>Tu crédito está pausado.</b> {cr.bloqueo}
             </p>
           )}
-          <p className="text-[13px] text-muted-foreground">Cada nota vence a los {cr.dias} días.</p>
+          <p className="text-[13px] text-muted-foreground">Cada nota vence a {cr.dias === 1 ? "1 día" : `los ${cr.dias} días`}.</p>
         </section>
       )}
 

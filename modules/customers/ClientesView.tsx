@@ -723,7 +723,7 @@ function ClienteModal({
               </label>
               <label className="block">
                 <span className="mb-1 block text-xs font-medium text-muted-foreground">Días para pagar</span>
-                <Input {...inv("credito_dias")} value={creditoDias} onChange={(e) => setCreditoDias(e.target.value)} inputMode="numeric" placeholder="Sin plazo" />
+                <Input {...inv("credito_dias")} value={creditoDias} onChange={(e) => setCreditoDias(e.target.value)} inputMode="numeric" placeholder={MARCA.id === "ruli" ? "1 día" : "Sin plazo"} />
                 {err("credito_dias")}
               </label>
             </div>
