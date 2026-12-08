@@ -20,14 +20,20 @@ export type SurtidoInfo = {
   sin_vendedor?: boolean;
   /** The viewer is the seller who owns it. */
   mia?: boolean;
+  /** The repartidor says they collected; waiting for someone to confirm. */
+  cobro_reporte?: { id: string; por: string | null; metodo: string; monto_cents: number; at: string } | null;
 };
+
+type ReporteRaw = { id: string; por: string; metodo: string; monto_cents: number; estado: string; created_at: string };
 
 /** The raw columns a page selects to fill SurtidoInfo (plus canal, which pages already read). */
 export const SURTIDO_COLS =
-  "qr_token, entrega, entrega_direccion, entrega_recibe, entrega_ruta, cobro_al_entregar, surtido_estado, surtido_desde, surtidor_id, surtida_por";
+  "qr_token, entrega, entrega_direccion, entrega_recibe, entrega_ruta, cobro_al_entregar, surtido_estado, surtido_desde, surtidor_id, surtida_por, cobro_reportes(id, por, metodo, monto_cents, estado, created_at)";
 
 /** Fill the names and flags from the raw row. */
-export function conSurtido<T extends { sold_by?: string | null; surtidor_id?: string | null; surtida_por?: string | null }>(
+export function conSurtido<
+  T extends { sold_by?: string | null; surtidor_id?: string | null; surtida_por?: string | null; cobro_reportes?: ReporteRaw[] | null },
+>(
   s: T,
   nombre: (id: string) => string | null | undefined,
   yo: string,
@@ -38,6 +44,10 @@ export function conSurtido<T extends { sold_by?: string | null; surtidor_id?: st
     surtida_por_nombre: s.surtida_por ? (nombre(s.surtida_por) ?? null) : null,
     sin_vendedor: s.sold_by === "online",
     mia: s.sold_by === yo,
+    cobro_reporte: (() => {
+      const r = (s.cobro_reportes ?? []).find((x) => x.estado === "reportado");
+      return r ? { id: r.id, por: nombre(r.por) ?? null, metodo: r.metodo, monto_cents: r.monto_cents, at: r.created_at } : null;
+    })(),
   };
 }
 

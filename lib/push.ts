@@ -444,7 +444,7 @@ export async function notifyGarantia(garantiaId: string): Promise<void> {
 /* ── Surtido (Ruli): credit notes and deliveries picked by the surtidores ── */
 
 /** Everyone holding one role, by its slug. */
-async function usuariosConRol(slugs: string[]): Promise<string[]> {
+export async function usuariosConRol(slugs: string[]): Promise<string[]> {
   const { data: roles } = await insforgeAdmin.database.from("roles").select("id").in("slug", slugs);
   const ids = ((roles ?? []) as { id: string }[]).map((r) => r.id);
   if (!ids.length) return [];

@@ -10,7 +10,7 @@ import { attempt, type ActionResult } from "@/lib/errors";
 import { enviarPlantilla, enviarTexto } from "@/lib/kapso";
 import { MARCA } from "@/lib/marca";
 import { formatMXN } from "@/lib/money";
-import { pushToUsers } from "@/lib/push";
+import { pushToUsers, usuariosConRol } from "@/lib/push";
 import { urlBase } from "@/lib/url";
 
 // Ruli only: the QR, the repartidor and the columns behind them live in Ruli's
@@ -147,34 +147,80 @@ export async function marcarEntregada(saleId: string, recibio: string): Promise<
 
 export type MetodoCobro = "efectivo" | "transferencia" | "tarjeta";
 
-/** Paid on delivery: the note closes, still counted for its seller, who is told. */
+/**
+ * Collected on delivery: a REPORT, not a payment. The note stays pending until
+ * its seller, an encargado or the dueño confirms the money arrived.
+ */
 export async function cobrarEntrega(saleId: string, metodo: MetodoCobro): Promise<ActionResult> {
   return attempt("cobrarEntrega", async () => {
     const { userId } = await auth();
     const insforge = await createInsForgeServerClient();
     const { data, error } = await insforge.database.rpc("entrega_cobrar", { p_sale_id: saleId, p_metodo: metodo });
-    if (error) throw new Error(error.message ?? "No se pudo cobrar");
+    if (error) throw new Error(error.message ?? "No se pudo reportar el cobro");
     const vende = data as string | null;
     if (vende && vende !== "online" && vende !== userId) {
-      const [yo, { data: s }] = await Promise.all([
+      const [yo, { data: r }, { data: s }] = await Promise.all([
         nombreDe(userId),
-        insforgeAdmin.database.from("sales").select("customer_name, total_cents").eq("id", saleId).maybeSingle(),
+        insforgeAdmin.database.from("cobro_reportes").select("monto_cents").eq("sale_id", saleId).eq("estado", "reportado").maybeSingle(),
+        insforgeAdmin.database.from("sales").select("customer_name").eq("id", saleId).maybeSingle(),
       ]);
-      const v = s as { customer_name: string | null; total_cents: number } | null;
+      const monto = (r as { monto_cents: number } | null)?.monto_cents ?? 0;
+      const cliente = (s as { customer_name: string | null } | null)?.customer_name ?? "Mostrador";
       after(() =>
         pushToUsers([vende], {
-          title: `Cobrada · ${v?.customer_name ?? "Mostrador"}`,
-          body: `${yo ?? "El repartidor"} cobró ${formatMXN(v?.total_cents ?? 0)} en ${metodo}.`,
-          url: `/ventas?venta=${saleId}`,
+          title: `Cobro reportado · ${cliente}`,
+          body: `${yo ?? "El repartidor"} reporta que cobró ${formatMXN(monto)} en ${metodo}. Confírmalo cuando recibas el dinero.`,
+          url: `/fiados?fiado=${saleId}`,
           tag: `cobro-${saleId}`,
         }),
       );
     }
     revalidatePath("/entregas");
     revalidatePath("/fiados");
-    revalidatePath("/ventas");
     return null;
   });
+}
+
+async function resolverCobro(fn: "cobro_confirmar" | "cobro_rechazar", reporteId: string, metodo?: MetodoCobro): Promise<ActionResult> {
+  return attempt(fn, async () => {
+    const { userId } = await auth();
+    const insforge = await createInsForgeServerClient();
+    const { data, error } = await insforge.database.rpc(fn, fn === "cobro_confirmar" ? { p_reporte: reporteId, p_metodo: metodo ?? null } : { p_reporte: reporteId });
+    if (error) throw new Error(error.message ?? "No se pudo resolver el cobro");
+    const repartidor = data as string | null;
+    if (fn === "cobro_rechazar") {
+      const [yo, { data: r }, duenos] = await Promise.all([
+        nombreDe(userId),
+        insforgeAdmin.database.from("cobro_reportes").select("sale_id, monto_cents, metodo, sales(customer_name)").eq("id", reporteId).maybeSingle(),
+        usuariosConRol(["dueno"]),
+      ]);
+      const rep = r as unknown as { sale_id: string; monto_cents: number; metodo: string; sales: { customer_name: string | null } | null } | null;
+      const quien = await nombreDe(repartidor);
+      const para = [...new Set([repartidor, ...duenos].filter((id): id is string => !!id && id !== userId))];
+      if (rep && para.length)
+        after(() =>
+          pushToUsers(para, {
+            title: `Cobro no recibido · ${rep.sales?.customer_name ?? "Mostrador"}`,
+            body: `${yo ?? "Alguien"} dice que no recibió los ${formatMXN(rep.monto_cents)} en ${rep.metodo} que reportó ${quien ?? "el repartidor"}. La nota sigue pendiente.`,
+            url: `/fiados?fiado=${rep.sale_id}`,
+            tag: `cobro-no-${rep.sale_id}`,
+          }),
+        );
+    }
+    revalidatePath("/fiados");
+    revalidatePath("/ventas");
+    revalidatePath("/mis-ventas");
+    revalidatePath("/entregas");
+    return null;
+  });
+}
+
+export async function confirmarCobro(reporteId: string, metodo: MetodoCobro): Promise<ActionResult> {
+  return resolverCobro("cobro_confirmar", reporteId, metodo);
+}
+
+export async function rechazarCobro(reporteId: string): Promise<ActionResult> {
+  return resolverCobro("cobro_rechazar", reporteId);
 }
 
 /** Delivered but not paid: the note stays pending and its seller hears it now. */
@@ -211,6 +257,8 @@ export type Entrega = {
   /** Paid to the repartidor on delivery: still to collect, or already collected. */
   cobrar: boolean;
   cobrada: boolean;
+  /** Reported by the repartidor, not confirmed yet. */
+  reportado: { metodo: string; monto_cents: number } | null;
   total_cents: number;
   en_camino_at: string | null;
   entregada_at: string | null;
@@ -223,7 +271,7 @@ export async function misEntregas(): Promise<Entrega[]> {
   const hoy = new Date(Date.now() - 18 * 3_600_000).toISOString();
   const { data } = await insforgeAdmin.database
     .from("sales")
-    .select("id, qr_token, status, cobro_al_entregar, customer_name, total_cents, entrega_direccion, entrega_recibe, entrega_ruta, en_camino_at, entregada_at, sale_items(qty, products(name))")
+    .select("id, qr_token, status, cobro_al_entregar, customer_name, total_cents, entrega_direccion, entrega_recibe, entrega_ruta, en_camino_at, entregada_at, sale_items(qty, products(name)), cobro_reportes(metodo, monto_cents, estado)")
     .eq("repartidor_id", userId)
     .or(`entregada_at.is.null,entregada_at.gte.${hoy}`)
     .neq("status", "void")
@@ -242,6 +290,7 @@ export async function misEntregas(): Promise<Entrega[]> {
     en_camino_at: string | null;
     entregada_at: string | null;
     sale_items: { qty: number; products: { name: string } | null }[];
+    cobro_reportes: { metodo: string; monto_cents: number; estado: string }[] | null;
   }[]).map((s) => ({
     id: s.id,
     token: s.qr_token,
@@ -252,6 +301,7 @@ export async function misEntregas(): Promise<Entrega[]> {
     credito: s.status === "pending" && !s.cobro_al_entregar,
     cobrar: s.status === "pending" && s.cobro_al_entregar,
     cobrada: s.status === "completed" && s.cobro_al_entregar,
+    reportado: (s.cobro_reportes ?? []).find((r) => r.estado === "reportado") ?? null,
     total_cents: s.total_cents,
     en_camino_at: s.en_camino_at,
     entregada_at: s.entregada_at,

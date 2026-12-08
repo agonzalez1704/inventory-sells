@@ -20,8 +20,10 @@ const hora = (iso: string) =>
  */
 export function Entregas({ entregas }: { entregas: Entrega[] }) {
   // Delivered but not yet paid stays on top: the cobro is still open.
-  const pendientes = entregas.filter((e) => !e.entregada_at || e.cobrar);
-  const hechas = entregas.filter((e) => e.entregada_at && !e.cobrar);
+  // Delivered but not yet collected stays on top; once reported it waits below.
+  const porCobrar = (e: Entrega) => e.cobrar && !e.reportado;
+  const pendientes = entregas.filter((e) => !e.entregada_at || porCobrar(e));
+  const hechas = entregas.filter((e) => e.entregada_at && !porCobrar(e));
   return (
     <section className="mx-auto max-w-xl space-y-4">
       <div>
@@ -40,7 +42,7 @@ export function Entregas({ entregas }: { entregas: Entrega[] }) {
             <div key={e.id} className="flex justify-between rounded-xl border border-border px-4 py-2 text-sm">
               <span>{e.cliente}</span>
               <span className="text-muted-foreground">
-                {e.cobrada ? "Cobrada · " : ""}
+                {e.cobrada ? "Cobrada · " : e.reportado ? `Cobro reportado ${formatMXN(e.reportado.monto_cents)} · falta que lo confirmen · ` : ""}
                 {hora(e.entregada_at!)}
               </span>
             </div>
@@ -151,8 +153,8 @@ function Tarjeta({ e }: { e: Entrega }) {
               </button>
             ))}
           </div>
-          <Button className="h-11 w-full" disabled={pending || !metodo} onClick={() => metodo && correr(() => cobrarEntrega(e.id, metodo), "Cobrada")}>
-            Marcar cobrada
+          <Button className="h-11 w-full" disabled={pending || !metodo} onClick={() => metodo && correr(() => cobrarEntrega(e.id, metodo), "Cobro reportado: falta que lo confirmen")}>
+            Reportar cobro
           </Button>
           <button
             type="button"
