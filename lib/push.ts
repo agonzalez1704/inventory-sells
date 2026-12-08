@@ -444,6 +444,15 @@ export async function notifyGarantia(garantiaId: string): Promise<void> {
 /* ── Surtido (Ruli): credit notes and deliveries picked by the surtidores ── */
 
 /** Everyone holding one role, by its slug. */
+/** Users whose role explicitly grants a permiso (admin_total not included). */
+export async function usuariosConPermiso(permiso: string): Promise<string[]> {
+  const { data: rp } = await insforgeAdmin.database.from("role_permissions").select("role_id").eq("permiso", permiso);
+  const ids = ((rp ?? []) as { role_id: string }[]).map((r) => r.role_id);
+  if (!ids.length) return [];
+  const { data } = await insforgeAdmin.database.from("profiles").select("id").in("role_id", ids);
+  return ((data ?? []) as { id: string }[]).map((p) => p.id);
+}
+
 export async function usuariosConRol(slugs: string[]): Promise<string[]> {
   const { data: roles } = await insforgeAdmin.database.from("roles").select("id").in("slug", slugs);
   const ids = ((roles ?? []) as { id: string }[]).map((r) => r.id);

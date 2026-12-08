@@ -10,7 +10,7 @@ import { attempt, type ActionResult } from "@/lib/errors";
 import { enviarPlantilla, enviarTexto } from "@/lib/kapso";
 import { MARCA } from "@/lib/marca";
 import { formatMXN } from "@/lib/money";
-import { pushToUsers, usuariosConRol } from "@/lib/push";
+import { pushToUsers, usuariosConPermiso, usuariosConRol } from "@/lib/push";
 import { urlBase } from "@/lib/url";
 
 // Ruli only: the QR, the repartidor and the columns behind them live in Ruli's
@@ -149,7 +149,8 @@ export type MetodoCobro = "efectivo" | "transferencia" | "tarjeta";
 
 /**
  * Collected on delivery: a REPORT, not a payment. The note stays pending until
- * its seller, an encargado or the dueño confirms the money arrived.
+ * caja confirms the cash was handed in, or whoever checks the bank confirms the
+ * transfer/card payment (they see it in the morning report).
  */
 export async function cobrarEntrega(saleId: string, metodo: MetodoCobro): Promise<ActionResult> {
   return attempt("cobrarEntrega", async () => {
@@ -157,8 +158,9 @@ export async function cobrarEntrega(saleId: string, metodo: MetodoCobro): Promis
     const insforge = await createInsForgeServerClient();
     const { data, error } = await insforge.database.rpc("entrega_cobrar", { p_sale_id: saleId, p_metodo: metodo });
     if (error) throw new Error(error.message ?? "No se pudo reportar el cobro");
-    const vende = data as string | null;
-    if (vende && vende !== "online" && vende !== userId) {
+    if (metodo === "efectivo") {
+      const caja = await usuariosConPermiso("caja_cuadre");
+      const para = (caja.length ? caja : await usuariosConRol(["dueno"])).filter((id) => id !== userId);
       const [yo, { data: r }, { data: s }] = await Promise.all([
         nombreDe(userId),
         insforgeAdmin.database.from("cobro_reportes").select("monto_cents").eq("sale_id", saleId).eq("estado", "reportado").maybeSingle(),
@@ -167,16 +169,17 @@ export async function cobrarEntrega(saleId: string, metodo: MetodoCobro): Promis
       const monto = (r as { monto_cents: number } | null)?.monto_cents ?? 0;
       const cliente = (s as { customer_name: string | null } | null)?.customer_name ?? "Mostrador";
       after(() =>
-        pushToUsers([vende], {
-          title: `Cobro reportado · ${cliente}`,
-          body: `${yo ?? "El repartidor"} reporta que cobró ${formatMXN(monto)} en ${metodo}. Confírmalo cuando recibas el dinero.`,
-          url: `/fiados?fiado=${saleId}`,
+        pushToUsers(para, {
+          title: `Efectivo por recibir · ${cliente}`,
+          body: `${yo ?? "El repartidor"} cobró ${formatMXN(monto)} en efectivo. Confírmalo cuando te lo entregue.`,
+          url: "/cobros",
           tag: `cobro-${saleId}`,
         }),
       );
     }
     revalidatePath("/entregas");
     revalidatePath("/fiados");
+    revalidatePath("/cobros");
     return null;
   });
 }
@@ -211,6 +214,7 @@ async function resolverCobro(fn: "cobro_confirmar" | "cobro_rechazar", reporteId
     revalidatePath("/ventas");
     revalidatePath("/mis-ventas");
     revalidatePath("/entregas");
+    revalidatePath("/cobros");
     return null;
   });
 }

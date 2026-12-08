@@ -100,6 +100,9 @@ const GRUPOS: {
     label: "Finanzas",
     links: [
       { href: "/caja", label: MARCA.id === "ruli" ? "Corte" : "Caja", icon: Calculator, permiso: "corte_ver", alterno: { permiso: "caja_cuadre", href: "/caja/cuadre" } },
+      ...(MARCA.id === "ruli"
+        ? [{ href: "/cobros", label: "Cobros", icon: HandCoins, permiso: "caja_cuadre" as const, alterno: { permiso: "cobros_bancos" as const, href: "/cobros" } }]
+        : []),
       { href: "/movimientos", label: "Movimientos", icon: Banknote, permiso: "caja_movimientos" },
       { href: "/reportes", label: "Reportes", icon: BarChart3, permiso: "corte_ver" },
       { href: "/asistente", label: "Asistente", icon: Sparkles, permiso: "ventas_ver" },

@@ -31,6 +31,7 @@ export const PERMISOS = [
   "devoluciones",
   "garantias_aprobar",
   "credito_autorizar",
+  "cobros_bancos",
   "usuarios_gestionar",
 ] as const;
 
@@ -75,6 +76,9 @@ export const CATALOGO_PERMISOS: {
       { key: "devoluciones", label: "Devoluciones y anulaciones", desc: "Devolver productos y anular ventas." },
       { key: "credito_autorizar", label: "Autorizar crédito", desc: "Aceptar o rechazar notas que pasan el límite del cliente, liberar crédito, y cambiar límites, plazos y deudas de inicio. Ve el historial de crédito." },
       { key: "garantias_aprobar", label: "Aprobar garantías", desc: "Decidir qué se le da al cliente. Quien reporta la garantía no la aprueba." },
+      ...(MARCA.id === "ruli"
+        ? [{ key: "cobros_bancos" as const, label: "Confirmar transferencias y tarjeta", desc: "Revisa los estados de cuenta y confirma los cobros del repartidor que entraron por transferencia o tarjeta. El efectivo lo confirma quien cuadra la caja." }]
+        : []),
     ],
   },
   {
