@@ -9,6 +9,7 @@ import { getAgenteActivo, getAsesores } from "@/modules/config/lib";
 import { enviarTexto, descargarMedia } from "@/lib/kapso";
 import { mandarFotos } from "@/modules/agent/fotos";
 import { verificarEntradaTienda } from "@/modules/tienda/entrada-wa";
+import { atiendeTaller } from "@/modules/agent/taller";
 
 export const maxDuration = 60;
 
@@ -146,6 +147,11 @@ export async function POST(req: Request) {
   const entradaTienda = telefono && texto ? await verificarEntradaTienda(telefono, texto) : null;
   if (entradaTienda) {
     await enviarTexto(phoneNumberId, telefono!, entradaTienda, bsuid).catch(() => {});
+    return new Response(null, { status: 200 });
+  }
+
+  // Shared number: the repair shop's clients are answered by the shop, not us.
+  if (telefono && (await atiendeTaller(telefono))) {
     return new Response(null, { status: 200 });
   }
 
