@@ -42,11 +42,15 @@ export function ModeloCompra({
   inicial,
   vistas,
   whatsapp,
+  debajoPrecios,
 }: {
   modelo: ModeloTienda;
   inicial: string;
   vistas: Record<string, string[]>;
   whatsapp: string | null;
+  /** Rendered right under the prices (Ruli: brand crosses), so one screenshot
+   *  of photo + prices + crosses is enough to send a customer. */
+  debajoPrecios?: React.ReactNode;
 }) {
   const router = useRouter();
   const tienda = useTiendaInfo();
@@ -241,6 +245,8 @@ export function ModeloCompra({
               })()}
             </div>
           )}
+
+          {debajoPrecios}
 
           <ul className="mt-5 space-y-2.5 text-sm text-muted-foreground">
             {local && sucursales.length > 0 && (

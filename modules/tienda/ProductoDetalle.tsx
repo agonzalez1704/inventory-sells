@@ -56,22 +56,26 @@ export function ProductoDetalle({
     <div className="mx-auto max-w-6xl px-4 pb-32 pt-1 sm:px-6 lg:pb-12 lg:pt-6 xl:max-w-7xl">
       <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_280px] xl:gap-8">
         <div className="min-w-0">
-          <ModeloCompra modelo={modelo} inicial={inicial} vistas={vistas} whatsapp={whatsapp} />
-          {/* Desktop: two columns on the same grid as photo | options above, so
-              "Le queda a" and the conversions sit side by side instead of a
-              half-width stack with an empty column next to it. */}
-          <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-x-10">
-            {descripcion && (
-              <section className="mt-8 max-w-prose lg:col-span-2">
-                <h2 className="text-base font-semibold tracking-tight text-foreground">Descripción</h2>
-                <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{descripcion}</p>
-              </section>
-            )}
-            {carros.length > 0 && <LeQueda carros={carros} />}
-            {(conversiones.length > 0 || otrasMarcas.length > 0) && (
-              <Conversiones items={conversiones} otrasMarcas={otrasMarcas} />
-            )}
-          </div>
+          <ModeloCompra
+            modelo={modelo}
+            inicial={inicial}
+            vistas={vistas}
+            whatsapp={whatsapp}
+            debajoPrecios={
+              (conversiones.length > 0 || otrasMarcas.length > 0) && (
+                <Conversiones items={conversiones} otrasMarcas={otrasMarcas} />
+              )
+            }
+          />
+          {/* The crosses sit under the prices (inside ModeloCompra); the description
+              and what it fits come after, below the fold of a screenshot. */}
+          {descripcion && (
+            <section className="mt-8 max-w-prose">
+              <h2 className="text-base font-semibold tracking-tight text-foreground">Descripción</h2>
+              <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">{descripcion}</p>
+            </section>
+          )}
+          {carros.length > 0 && <LeQueda carros={carros} />}
         </div>
         <aside className="polvo hidden xl:sticky xl:top-20 xl:block xl:self-start xl:rounded-2xl">
           <RielPedido />
@@ -88,7 +92,7 @@ export function ProductoDetalle({
 
 function LeQueda({ carros }: { carros: string[] }) {
   return (
-    <section className="mt-8 max-w-prose lg:max-w-none">
+    <section className="mt-8 max-w-prose">
       <h2 className="text-base font-semibold tracking-tight text-foreground">Le queda a</h2>
       <ul className="mt-3 divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
         {carros.map((c) => (
