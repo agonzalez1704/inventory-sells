@@ -12,6 +12,7 @@ import { MARCA } from "@/lib/marca";
 import { formatMXN } from "@/lib/money";
 import { pushToUsers, usuariosConPermiso, usuariosConRol } from "@/lib/push";
 import { urlBase } from "@/lib/url";
+import { rutaA } from "./ruta";
 
 // Ruli only: the QR, the repartidor and the columns behind them live in Ruli's
 // database.
@@ -38,7 +39,52 @@ export type Escaneo = {
   wa?: boolean;
   /** The scanner delivers (their links go to Mis entregas, not Ventas). */
   repartidor?: boolean;
+  /** en_camino: where it goes, for the "Es tuya" screen. */
+  destino?: Destino;
 };
+
+export type Destino = {
+  yo: string | null;
+  folio: string;
+  cliente: string;
+  direccion: string | null;
+  recibe: string | null;
+  /** A link that opens directions in the phone's maps app. */
+  ruta: string | null;
+  vendedor: string | null;
+  /** Collected on delivery: the amount. Null when on credit or already paid. */
+  cobrar_cents: number | null;
+};
+
+async function destinoDe(saleId: string, yo: string | null): Promise<Destino | undefined> {
+  const { data } = await insforgeAdmin.database
+    .from("sales")
+    .select("id, status, cobro_al_entregar, total_cents, customer_name, sold_by, entrega_direccion, entrega_recibe, customers(ubicacion)")
+    .eq("id", saleId)
+    .maybeSingle();
+  const s = data as unknown as {
+    id: string;
+    status: string;
+    cobro_al_entregar: boolean;
+    total_cents: number;
+    customer_name: string | null;
+    sold_by: string | null;
+    entrega_direccion: string | null;
+    entrega_recibe: string | null;
+    customers: { ubicacion: string | null } | null;
+  } | null;
+  if (!s) return undefined;
+  return {
+    yo,
+    folio: s.id.replace(/-/g, "").slice(0, 8).toUpperCase(),
+    cliente: s.customer_name ?? "Mostrador",
+    direccion: s.entrega_direccion,
+    recibe: s.entrega_recibe,
+    ruta: rutaA(s.customers?.ubicacion, s.entrega_direccion),
+    vendedor: s.sold_by && s.sold_by !== "online" ? await nombreDe(s.sold_by) : null,
+    cobrar_cents: s.status === "pending" && s.cobro_al_entregar ? s.total_cents : null,
+  };
+}
 
 const nombreDe = async (id: string | null | undefined) => {
   if (!id) return null;
@@ -106,7 +152,7 @@ export async function escanearVenta(token: string, forzar = false): Promise<Acti
     }
     if (e.r === "en_camino") {
       const yo = await nombreDe(userId);
-      e.wa = await avisarEnCamino(e.sale_id, yo, token);
+      [e.wa, e.destino] = await Promise.all([avisarEnCamino(e.sale_id, yo, token), destinoDe(e.sale_id, yo)]);
       const { data: s } = await insforgeAdmin.database.from("sales").select("sold_by, customer_name").eq("id", e.sale_id).maybeSingle();
       const venta = s as { sold_by: string | null; customer_name: string | null } | null;
       if (venta?.sold_by && venta.sold_by !== "online")
@@ -122,6 +168,39 @@ export async function escanearVenta(token: string, forzar = false): Promise<Acti
     revalidatePath("/entregas");
     revalidatePath("/surtido");
     return e;
+  });
+}
+
+/**
+ * The seller packed it and left it at the counter: repartidores may take it
+ * now, and each one hears it. lista=false takes it back while nobody took it.
+ */
+export async function marcarListaReparto(saleId: string, lista = true): Promise<ActionResult> {
+  return attempt("marcarListaReparto", async () => {
+    const { userId } = await auth();
+    const insforge = await createInsForgeServerClient();
+    const { data, error } = await insforge.database.rpc("entrega_lista", { p_sale_id: saleId, p_lista: lista });
+    if (error) throw new Error(error.message ?? "No se pudo marcar");
+    if (lista) {
+      const cliente = (data as string | null) ?? "Mostrador";
+      const { data: s } = await insforgeAdmin.database.from("sales").select("entrega_direccion, entrega_ruta").eq("id", saleId).maybeSingle();
+      const v = s as { entrega_direccion: string | null; entrega_ruta: string | null } | null;
+      after(async () => {
+        const repartidores = (await usuariosConRol(["repartidor"])).filter((id) => id !== userId);
+        if (!repartidores.length) return;
+        await pushToUsers(repartidores, {
+          title: `Lista para recoger${v?.entrega_ruta === "expres" ? " · exprés" : ""}`,
+          body: `${cliente}${v?.entrega_direccion ? ` · ${v.entrega_direccion}` : ""}. Escanea el ticket en mostrador para llevártela.`,
+          url: "/entregas",
+          tag: `lista-${saleId}`,
+        });
+      });
+    }
+    revalidatePath("/entregas");
+    revalidatePath("/ventas");
+    revalidatePath("/fiados");
+    revalidatePath("/mis-ventas");
+    return null;
   });
 }
 
@@ -267,21 +346,54 @@ export type Entrega = {
   en_camino_at: string | null;
   entregada_at: string | null;
   piezas: { nombre: string; qty: number }[];
+  /** Directions in the phone's maps app. */
+  mapa: string | null;
 };
 
-/** The repartidor's own deliveries: on the way, and what they handed over today. */
-export async function misEntregas(): Promise<Entrega[]> {
+/** Ready at the counter, nobody took it yet: any repartidor may scan it. */
+export type PorRecoger = {
+  id: string;
+  cliente: string;
+  direccion: string | null;
+  ruta: string | null;
+  cobrar: boolean;
+  total_cents: number;
+  lista_at: string;
+  piezas: number;
+};
+
+export type MisEntregas = {
+  mias: Entrega[];
+  porRecoger: PorRecoger[];
+  /** Cash reported by this repartidor that nobody confirmed yet: what they carry. */
+  efectivo_cents: number;
+};
+
+/** The repartidor's day: what waits at the counter, on the way, handed over today. */
+export async function misEntregas(): Promise<MisEntregas> {
   const userId = await assertPermiso("repartir");
   const hoy = new Date(Date.now() - 18 * 3_600_000).toISOString();
-  const { data } = await insforgeAdmin.database
-    .from("sales")
-    .select("id, qr_token, status, cobro_al_entregar, customer_name, total_cents, entrega_direccion, entrega_recibe, entrega_ruta, en_camino_at, entregada_at, sale_items(qty, products(name)), cobro_reportes(metodo, monto_cents, estado)")
-    .eq("repartidor_id", userId)
-    .or(`entregada_at.is.null,entregada_at.gte.${hoy}`)
-    .neq("status", "void")
-    .order("en_camino_at", { ascending: false })
-    .limit(50);
-  return ((data ?? []) as unknown as {
+  const [{ data }, { data: libres }, { data: efectivo }] = await Promise.all([
+    insforgeAdmin.database
+      .from("sales")
+      .select("id, qr_token, status, cobro_al_entregar, customer_name, total_cents, entrega_direccion, entrega_recibe, entrega_ruta, en_camino_at, entregada_at, sale_items(qty, products(name)), cobro_reportes(metodo, monto_cents, estado), customers(ubicacion)")
+      .eq("repartidor_id", userId)
+      .or(`entregada_at.is.null,entregada_at.gte.${hoy}`)
+      .neq("status", "void")
+      .order("en_camino_at", { ascending: false })
+      .limit(50),
+    insforgeAdmin.database
+      .from("sales")
+      .select("id, status, cobro_al_entregar, customer_name, total_cents, entrega_direccion, entrega_ruta, lista_reparto_at, sale_items(qty)")
+      .not("lista_reparto_at", "is", null)
+      .is("repartidor_id", null)
+      .is("entregada_at", null)
+      .neq("status", "void")
+      .order("lista_reparto_at", { ascending: true })
+      .limit(30),
+    insforgeAdmin.database.from("cobro_reportes").select("monto_cents").eq("por", userId).eq("estado", "reportado").eq("metodo", "efectivo"),
+  ]);
+  const mias = ((data ?? []) as unknown as {
     id: string;
     qr_token: string;
     status: string;
@@ -295,6 +407,7 @@ export async function misEntregas(): Promise<Entrega[]> {
     entregada_at: string | null;
     sale_items: { qty: number; products: { name: string } | null }[];
     cobro_reportes: { metodo: string; monto_cents: number; estado: string }[] | null;
+    customers: { ubicacion: string | null } | null;
   }[]).map((s) => ({
     id: s.id,
     token: s.qr_token,
@@ -310,5 +423,28 @@ export async function misEntregas(): Promise<Entrega[]> {
     en_camino_at: s.en_camino_at,
     entregada_at: s.entregada_at,
     piezas: (s.sale_items ?? []).map((i) => ({ nombre: i.products?.name ?? "Pieza", qty: Number(i.qty) })),
+    mapa: rutaA(s.customers?.ubicacion, s.entrega_direccion),
   }));
+  const porRecoger = ((libres ?? []) as unknown as {
+    id: string;
+    status: string;
+    cobro_al_entregar: boolean;
+    customer_name: string | null;
+    total_cents: number;
+    entrega_direccion: string | null;
+    entrega_ruta: string | null;
+    lista_reparto_at: string;
+    sale_items: { qty: number }[];
+  }[]).map((s) => ({
+    id: s.id,
+    cliente: s.customer_name ?? "Mostrador",
+    direccion: s.entrega_direccion,
+    ruta: s.entrega_ruta,
+    cobrar: s.status === "pending" && s.cobro_al_entregar,
+    total_cents: s.total_cents,
+    lista_at: s.lista_reparto_at,
+    piezas: (s.sale_items ?? []).reduce((n, i) => n + Number(i.qty), 0),
+  }));
+  const efectivo_cents = ((efectivo ?? []) as { monto_cents: number }[]).reduce((n, r) => n + r.monto_cents, 0);
+  return { mias, porRecoger, efectivo_cents };
 }

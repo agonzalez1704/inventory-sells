@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { formatMXN } from "@/lib/money";
+import { marcarListaReparto } from "@/modules/qr/actions";
 import { mandarASurtir, marcarSurtida, tomarNotaOnline } from "./notas";
 import { surtidoTexto, type SurtidoInfo } from "./info";
 
@@ -20,7 +21,7 @@ export function SurtidoPill({ s }: { s: SurtidoInfo }) {
     <span
       className={cn(
         "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-        s.surtido_estado === "surtida"
+        s.repartidor || s.lista_reparto_at || (s.surtido_estado === "surtida" && s.entrega !== "domicilio")
           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300"
           : "bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-200",
       )}
@@ -69,9 +70,9 @@ export function SurtidoBloque({ saleId, s }: { saleId: string; s: SurtidoInfo })
       )}
       {s.cobro_reporte && <CobroReportado r={s.cobro_reporte} />}
       {estado && (
-        <p className={cn("font-medium", s.surtido_estado === "surtida" ? "text-emerald-700 dark:text-emerald-400" : "text-amber-800 dark:text-amber-300")}>
+        <p className={cn("font-medium", s.repartidor || s.lista_reparto_at || (s.surtido_estado === "surtida" && s.entrega !== "domicilio") ? "text-emerald-700 dark:text-emerald-400" : "text-amber-800 dark:text-amber-300")}>
           {estado}
-          {s.surtido_estado === "surtida" && s.surtida_por_nombre ? ` · la marcó ${s.surtida_por_nombre}` : ""}
+          {s.surtido_estado === "surtida" && !s.lista_reparto_at && !s.repartidor && s.surtida_por_nombre ? ` · la surtió ${s.surtida_por_nombre}` : ""}
         </p>
       )}
       {s.sin_vendedor ? (
@@ -86,6 +87,19 @@ export function SurtidoBloque({ saleId, s }: { saleId: string; s: SurtidoInfo })
         <Button variant="secondary" className="h-10 w-full" disabled={pending} onClick={() => correr(marcarSurtida, "Marcada como surtida")}>
           Marcar surtida
         </Button>
+      ) : s.entrega === "domicilio" && !s.repartidor && !s.lista_reparto_at && !s.entregada_at && !s.sin_vendedor ? (
+        <Button className="h-10 w-full" disabled={pending} onClick={() => correr((id) => marcarListaReparto(id), "Lista: se avisó a los repartidores")}>
+          Lista para recoger
+        </Button>
+      ) : s.entrega === "domicilio" && !s.repartidor && !s.entregada_at && s.lista_reparto_at ? (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => correr((id) => marcarListaReparto(id, false), "Ya no está lista")}
+          className="w-full cursor-pointer text-center text-sm text-muted-foreground underline-offset-2 hover:underline"
+        >
+          Todavía no está lista
+        </button>
       ) : null}
     </div>
   );

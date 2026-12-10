@@ -18,17 +18,17 @@ type Row = VentaLista &
   SurtidoInfo & {
     status: string;
     sold_by: string | null;
-    en_camino_at: string | null;
+    repartidor_id?: string | null;
     entregada_at: string | null;
     surtidor_id?: string | null;
     surtida_por?: string | null;
   };
 
-const COLS = `id, status, total_cents, payment_method, customer_name, pidio_nombre, pidio_telefono, canal, ${SURTIDO_COLS}, en_camino_at, entregada_at, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))`;
+const COLS = `id, status, total_cents, payment_method, customer_name, pidio_nombre, pidio_telefono, canal, ${SURTIDO_COLS}, created_at, settled_at, sold_by, sale_items(product_id, qty, unit_price_cents, products(name, sku, image_url))`;
 
 function estadoEntrega(s: Row): string | null {
   if (s.entregada_at) return "Entregada";
-  if (s.en_camino_at) return "En camino";
+  if (s.repartidor_id) return "En camino";
   const t = surtidoTexto(s);
   if (t) return s.entrega === "domicilio" ? `Envío · ${t.toLowerCase()}` : t;
   return s.entrega === "domicilio" ? "Envío a domicilio" : s.entrega === "presencial" ? "Presencial" : null;

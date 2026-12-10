@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { deshacerAsignacion, escanearVenta, type Escaneo as Resultado } from "./actions";
+import { EsTuya } from "./EsTuya";
 
 const caja = "rounded-2xl border p-4";
 
@@ -111,9 +112,15 @@ export function Escaneo({ token, credito }: { token: string; credito: boolean })
     case "no_lista":
       return aviso(
         "Aún no está lista",
-        res.quien ? `La está surtiendo ${res.quien}. Podrás llevártela cuando la marquen surtida.` : "Falta que la surtan. Podrás llevártela cuando la marquen surtida.",
+        res.estado === "por_marcar"
+          ? `Ya está surtida. Falta que ${res.quien ?? "el vendedor"} la marque lista para recoger; te llega aviso cuando pase.`
+          : res.quien
+            ? `La está surtiendo ${res.quien}. Te llega aviso cuando esté lista para recoger.`
+            : "Falta que la surtan. Te llega aviso cuando esté lista para recoger.",
       );
     case "en_camino":
+      if (res.destino)
+        return <EsTuya destino={res.destino} wa={!!res.wa} puedeDeshacer={!!res.asignacion} deshaciendo={pending} onDeshacer={deshacer} />;
       return ok(
         "Te la llevas tú",
         res.wa ? "Al vendedor le llegó aviso y al cliente un WhatsApp: su refacción va en camino." : "Al vendedor le llegó aviso. El WhatsApp al cliente no salió: avísale por teléfono.",

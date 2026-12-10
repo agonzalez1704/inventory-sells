@@ -56,6 +56,31 @@
   --shadow-pop: 0 10px 30px -10px rgb(0 0 0 / 0.2);
 
   --animate-fade-in: fade-in 0.2s ease-out;
+  /* "Es tuya" (repartidor): the truck drives in, the package drops on it,
+     the truck bobs over moving road dashes. */
+  --animate-camion-entra: camion-entra 0.6s ease-out both;
+  --animate-paquete-cae: paquete-cae 0.55s 0.55s ease-out both;
+  --animate-camion-bote: camion-bote 0.5s 1.15s ease-in-out infinite;
+  --animate-calle: calle 0.5s 1.15s linear infinite;
+  --animate-sube: fade-in 0.35s ease-out both;
+
+  @keyframes camion-entra {
+    0% { transform: translateX(-200px); }
+    70% { transform: translateX(8px); }
+    100% { transform: translateX(0); }
+  }
+  @keyframes paquete-cae {
+    0% { transform: translateY(-90px) rotate(-18deg); opacity: 0; }
+    60% { transform: translateY(5px) rotate(4deg); opacity: 1; }
+    100% { transform: none; opacity: 1; }
+  }
+  @keyframes camion-bote {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-4px); }
+  }
+  @keyframes calle {
+    to { background-position: -40px 0; }
+  }
 
   @keyframes fade-in {
     from {
