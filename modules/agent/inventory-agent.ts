@@ -11,6 +11,7 @@ import { anotarDemandaAgente } from "@/modules/demanda/agente";
 import { getNegocioInfo } from "@/modules/config/lib";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { MARCA } from "@/lib/marca";
+import { estadoEntrega } from "./entrega-estado";
 import { notifyCotizacionSinAsignar } from "@/lib/push";
 import type { Turno } from "./memoria";
 import { detectarCliente, type ClienteDetectado } from "./cliente";
@@ -1089,7 +1090,25 @@ Este número no está en el registro de clientes.
         },
       }),
       ...(ES_AUTOPARTES
-        ? {}
+        ? {
+            estado_entrega: tool({
+              description:
+                "Dice en qué va el envío a domicilio de ESTE cliente (su número): si la están preparando, si ya está lista, si va en camino con quién y desde qué hora, cuántas entregas lleva el repartidor antes, o a qué hora se entregó. Úsala cuando pregunte por su pedido o envío: \"¿ya viene?\", \"¿dónde va mi pedido?\", \"¿cuánto le falta?\", \"¿ya salió?\".",
+              inputSchema: z.object({}),
+              execute: async () => {
+                const r = await estadoEntrega(telefono);
+                return r.entregas.length
+                  ? {
+                      ...r,
+                      nota: "No tienes calle ni tiempo de llegada: NO inventes minutos ni dónde va. Si dato_viejo es false, di que va en camino con el repartidor y cuántas entregas lleva antes. Si dato_viejo es true y ubicacion_hace_min existe, di \"hace X min iba en camino\". Si entregas_antes > 0, menciónalo. Si el cliente insiste en la hora exacta, ofrece pasarlo con un asesor.",
+                    }
+                  : {
+                      entregas: [],
+                      nota: "No hay envíos a domicilio recientes con este número. Pregunta a nombre de quién o con qué número se hizo el pedido, o pásalo con un asesor.",
+                    };
+              },
+            }),
+          }
         : {
       buscar_compatibilidad: tool({
         description:

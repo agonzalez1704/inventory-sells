@@ -5,7 +5,7 @@ import { auth } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
-import { assertPermiso, getPermisos } from "@/lib/auth/profile";
+import { assertPermiso, getPermisos, getProfile } from "@/lib/auth/profile";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { enviarPlantilla, enviarTexto } from "@/lib/kapso";
 import { MARCA } from "@/lib/marca";
@@ -13,6 +13,7 @@ import { formatMXN } from "@/lib/money";
 import { pushToUsers, usuariosConPermiso, usuariosConRol } from "@/lib/push";
 import { urlBase } from "@/lib/url";
 import { rutaA } from "./ruta";
+import { mapaDe, minutosDesde, ultimaPosicion } from "./posicion";
 
 // Ruli only: the QR, the repartidor and the columns behind them live in Ruli's
 // database.
@@ -447,4 +448,48 @@ export async function misEntregas(): Promise<MisEntregas> {
   }));
   const efectivo_cents = ((efectivo ?? []) as { monto_cents: number }[]).reduce((n, r) => n + r.monto_cents, 0);
   return { mias, porRecoger, efectivo_cents };
+}
+
+/** The repartidor's phone, every ~20 s while it has something en camino.
+ *  false = nothing en camino any more: stop sending. */
+export async function enviarPosicion(p: {
+  lat: number;
+  lng: number;
+  precision?: number | null;
+  velocidad?: number | null;
+  rumbo?: number | null;
+}): Promise<ActionResult<boolean>> {
+  return attempt("enviarPosicion", async () => {
+    if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) throw new Error("Ubicación inválida");
+    const n = (x: number | null | undefined) => (x == null || !Number.isFinite(x) ? null : x);
+    const insforge = await createInsForgeServerClient();
+    const { data, error } = await insforge.database.rpc("reparto_posicion", {
+      p_lat: p.lat,
+      p_lng: p.lng,
+      p_precision: n(p.precision),
+      p_velocidad: n(p.velocidad),
+      p_rumbo: n(p.rumbo),
+    });
+    if (error) throw new Error(error.message ?? "No se pudo enviar la ubicación");
+    return data === true;
+  });
+}
+
+export type DondeVa = { mapa: string; hace_min: number; precision_m: number | null } | null;
+
+/** Staff: where the repartidor carrying this sale was last seen. */
+export async function dondeVa(saleId: string): Promise<ActionResult<DondeVa>> {
+  return attempt("dondeVa", async () => {
+    const { userId } = await auth();
+    if (!userId || !(await getProfile(userId))) throw new Error("Sin acceso");
+    const { data } = await insforgeAdmin.database
+      .from("sales")
+      .select("repartidor_id, entregada_at")
+      .eq("id", saleId)
+      .maybeSingle();
+    const s = data as { repartidor_id: string | null; entregada_at: string | null } | null;
+    if (!s?.repartidor_id || s.entregada_at) return null;
+    const p = await ultimaPosicion(s.repartidor_id);
+    return p ? { mapa: mapaDe(p), hace_min: minutosDesde(p.at), precision_m: p.precision_m } : null;
+  });
 }

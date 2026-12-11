@@ -1,13 +1,13 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { formatMXN } from "@/lib/money";
-import { marcarListaReparto } from "@/modules/qr/actions";
+import { dondeVa, marcarListaReparto } from "@/modules/qr/actions";
 import { mandarASurtir, marcarSurtida, tomarNotaOnline } from "./notas";
 import { surtidoTexto, type SurtidoInfo } from "./info";
 
@@ -75,6 +75,7 @@ export function SurtidoBloque({ saleId, s }: { saleId: string; s: SurtidoInfo })
           {s.surtido_estado === "surtida" && !s.lista_reparto_at && !s.repartidor && s.surtida_por_nombre ? ` · la surtió ${s.surtida_por_nombre}` : ""}
         </p>
       )}
+      {s.repartidor && !s.entregada_at && <DondeVaBoton saleId={saleId} />}
       {s.sin_vendedor ? (
         <Button className="h-10 w-full" disabled={pending} onClick={() => correr(tomarNotaOnline, "Es tuya")}>
           Tomar venta
@@ -121,6 +122,35 @@ function CobroReportado({ r }: { r: NonNullable<SurtidoInfo["cobro_reporte"]> })
           Cobros
         </Link>
       </p>
+    </div>
+  );
+}
+
+/** Opens the repartidor's last point on a map; says how old it is. */
+function DondeVaBoton({ saleId }: { saleId: string }) {
+  const [pending, start] = useTransition();
+  const [aviso, setAviso] = useState<string | null>(null);
+  function ver() {
+    // Opened now, inside the click, so the popup blocker lets it through.
+    const w = window.open("", "_blank");
+    start(async () => {
+      const r = await dondeVa(saleId);
+      if (!r.ok || !r.data) {
+        w?.close();
+        setAviso(r.ok ? "Todavía no hay ubicación: el repartidor necesita tener abierta Mis entregas." : r.error);
+        return;
+      }
+      setAviso(r.data.hace_min > 3 ? `Dato de hace ${r.data.hace_min} min: puede tener la app cerrada.` : null);
+      if (w) w.location.href = r.data.mapa;
+      else window.location.href = r.data.mapa;
+    });
+  }
+  return (
+    <div className="space-y-1">
+      <Button variant="secondary" className="h-10 w-full" disabled={pending} onClick={ver}>
+        {pending ? "Buscando…" : "Ver dónde va"}
+      </Button>
+      {aviso && <p className="text-xs text-muted-foreground">{aviso}</p>}
     </div>
   );
 }

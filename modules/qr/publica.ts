@@ -1,5 +1,6 @@
 import "server-only";
 import { insforgeAdmin } from "@/lib/insforge/admin";
+import { mapaDe, minutosDesde, ultimaPosicion } from "./posicion";
 
 /** What the ticket's QR shows anyone: no phone, address, debt or balance. */
 export type VentaPublica = {
@@ -11,7 +12,13 @@ export type VentaPublica = {
   total_cents: number;
   pasos: { label: string; at: string | null }[];
   items: { nombre: string; qty: number; total_cents: number }[];
+  /** On its way and not delivered: the repartidor's last point (kept 30 min). */
+  en_camino: boolean;
+  rastreo: { repartidor: string | null; hace_min: number; mapa: string } | null;
 };
+
+/** Older than this, the point says more about a closed app than about the route. */
+const RASTREO_MAX_MIN = 30;
 
 export async function ventaPorToken(token: string): Promise<VentaPublica | null> {
   if (!/^[0-9a-f]{32}$/.test(token)) return null;
@@ -45,6 +52,10 @@ export async function ventaPorToken(token: string): Promise<VentaPublica | null>
     repartidor = ((p as { full_name: string | null } | null)?.full_name ?? "").split(" ")[0] || null;
   }
   const domicilio = s.entrega === "domicilio";
+  const enCamino = domicilio && !!s.repartidor_id && !s.entregada_at;
+  const pos = enCamino ? await ultimaPosicion(s.repartidor_id!) : null;
+  const rastreo =
+    pos && minutosDesde(pos.at) <= RASTREO_MAX_MIN ? { repartidor, hace_min: minutosDesde(pos.at), mapa: mapaDe(pos) } : null;
   const pasos: VentaPublica["pasos"] = [{ label: "Recibimos tu pedido", at: s.created_at }];
   if (s.surtido_estado) pasos.push({ label: "Surtido", at: s.surtida_at });
   if (domicilio) {
@@ -59,6 +70,8 @@ export async function ventaPorToken(token: string): Promise<VentaPublica | null>
     domicilio,
     total_cents: s.total_cents,
     pasos,
+    en_camino: enCamino,
+    rastreo,
     items: (s.sale_items ?? []).map((i) => ({
       nombre: i.products?.name ?? "Pieza",
       qty: Number(i.qty),

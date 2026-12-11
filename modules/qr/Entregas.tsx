@@ -13,6 +13,7 @@ import { BarraInferior } from "@/components/ui/barra-inferior";
 import { ICONO, MorphIcon } from "@/components/ui/morph-icon";
 import { EscanerQR } from "@/modules/inventory/EscanerQR";
 import { cn } from "@/lib/utils";
+import { Rastreo } from "./Rastreo";
 import { avisarNoPago, cobrarEntrega, marcarEntregada, type Entrega, type MetodoCobro, type MisEntregas } from "./actions";
 
 const hora = (iso: string) =>
@@ -71,6 +72,8 @@ export function Entregas({ entregas: { mias: entregas, porRecoger, efectivo_cent
           <p className="mt-0.5 text-lg font-semibold tabular-nums">{hechas.length}</p>
         </div>
       </div>
+
+      {entregas.some((e) => !e.entregada_at) && <Rastreo />}
 
       {pendientes.length > 0 && (
         <div className="space-y-3">

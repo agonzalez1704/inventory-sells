@@ -3,11 +3,13 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
 import { SignInButton } from "@clerk/nextjs";
+import { MapPin } from "lucide-react";
 import { MARCA } from "@/lib/marca";
 import { formatMXN } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { ventaPorToken } from "@/modules/qr/publica";
 import { Escaneo } from "@/modules/qr/Escaneo";
+import { Refrescar } from "@/modules/qr/Refrescar";
 
 export const metadata: Metadata = { title: "Tu compra", robots: { index: false } };
 
@@ -63,6 +65,23 @@ async function Contenido({ params }: { params: Promise<{ token: string }> }) {
           ))}
         </ol>
       </section>
+      {v.en_camino && <Refrescar cadaSeg={30} />}
+      {v.rastreo && (
+        <a
+          href={v.rastreo.mapa}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200"
+        >
+          <span className="min-w-0">
+            <span className="block font-semibold">Ver dónde va {v.rastreo.repartidor ?? "tu pedido"}</span>
+            <span className="block text-sm opacity-80">
+              {v.rastreo.hace_min < 1 ? "Ubicación de hace un momento" : `Ubicación de hace ${v.rastreo.hace_min} min`}
+            </span>
+          </span>
+          <MapPin aria-hidden className="h-5 w-5 shrink-0" />
+        </a>
+      )}
       <section className="rounded-2xl border border-border bg-background p-5">
         {v.items.map((i, k) => (
           <div key={k} className="flex justify-between gap-3 py-1 text-sm">
