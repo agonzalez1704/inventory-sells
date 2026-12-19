@@ -2,6 +2,7 @@
 
 import { auth } from "@clerk/nextjs/server";
 import { getProfile } from "@/lib/auth/profile";
+import { insforgeAdmin } from "@/lib/insforge/admin";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { pushToUsers } from "@/lib/push";
 import { MARCA } from "@/lib/marca";
@@ -25,8 +26,10 @@ export async function subscribeToPush(
     throw new Error("Suscripción inválida");
 
   const insforge = await createInsForgeServerClient();
-  // Replace any prior row for this endpoint (re-subscribe on the same device).
-  await insforge.database
+  // Replace any prior row for this endpoint. As admin: on a shared device the
+  // row may be a coworker's, and RLS would skip it silently — their
+  // notifications would keep landing here and the insert below would collide.
+  await insforgeAdmin.database
     .from("push_subscriptions")
     .delete()
     .eq("endpoint", sub.endpoint);
