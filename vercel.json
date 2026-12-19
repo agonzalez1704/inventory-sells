@@ -4,6 +4,7 @@
     { "path": "/api/cron/apartados", "schedule": "*/15 * * * *" },
     { "path": "/api/cron/vigilar", "schedule": "*/5 * * * *" },
     { "path": "/api/cron/surtido", "schedule": "*/5 * * * *" },
+    { "path": "/api/cron/alertas-cero", "schedule": "*/5 * * * *" },
     { "path": "/api/cron/cobros", "schedule": "0 15 * * *" }
   ]
 }
