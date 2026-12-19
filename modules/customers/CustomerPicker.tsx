@@ -483,6 +483,7 @@ function NewCustomerForm({
   onClose: () => void;
   onCreated: (c: PickerCustomer) => void;
 }) {
+  const [numero, setNumero] = useState("");
   const [nombre, setNombre] = useState("");
   const [telefono, setTelefono] = useState("");
   const [pending, start] = useTransition();
@@ -502,9 +503,10 @@ function NewCustomerForm({
           notas: null,
           credito_dias: null,
           credito_limite_cents: null,
+          ...(RULI && numero ? { numero: Number(numero) } : {}),
         }));
         toast.success("Cliente registrado");
-        onCreated({ id, nombre: nombre.trim(), telefono, is_system: false });
+        onCreated({ id, nombre: nombre.trim(), telefono, is_system: false, numero: numero ? Number(numero) : null });
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Error al registrar");
       }
@@ -524,6 +526,20 @@ function NewCustomerForm({
         </button>
         <span className="text-sm font-medium">Nuevo cliente</span>
       </div>
+      {RULI && (
+        <label className="block">
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">
+            Número de cliente
+          </span>
+          <Input
+            value={numero}
+            onChange={(e) => setNumero(e.target.value.replace(/\D/g, "").slice(0, 8))}
+            inputMode="numeric"
+            placeholder="Vacío = el siguiente"
+            autoFocus
+          />
+        </label>
+      )}
       <label className="block">
         <span className="mb-1 block text-xs font-medium text-muted-foreground">
           Nombre
@@ -532,7 +548,7 @@ function NewCustomerForm({
           value={nombre}
           onChange={(e) => setNombre(e.target.value)}
           placeholder="Nombre o taller"
-          autoFocus
+          autoFocus={!RULI}
         />
       </label>
       <label className="block">
