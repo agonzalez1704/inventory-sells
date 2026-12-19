@@ -24,7 +24,7 @@ import {
   MapPin,
 } from "lucide-react";
 import { conDescuento, formatMXN } from "@/lib/money";
-import { NOMBRE_TIPO, SIN_REGLAS, TIPOS_CON_PRECIO, precioCliente, type ReglasPrecio } from "@/modules/precios/reglas";
+import { NOMBRE_TIPO, SIN_REGLAS, TIPOS_CON_PRECIO, precioCliente, precioEnTicket, type ReglasPrecio } from "@/modules/precios/reglas";
 import { foto } from "@/lib/foto";
 import { cn } from "@/lib/utils";
 import type { PaymentMethodVenta, Product } from "@/lib/types";
@@ -64,6 +64,7 @@ import { useLongPress } from "./useLongPress";
 import type { PrecioBase } from "./pos-prefs";
 import { registerSale, registerLoan, ventaEntrega, ventaPidio, type EntregaVenta, type PagoSplit } from "./actions";
 import { EntregaPicker } from "./EntregaPicker";
+import { PrecioTicket } from "./PrecioTicket";
 import { CompraPanel, PedidosDeVenta, type GrupoCompra } from "./CompraPanel";
 import { liberarCreditoHoy, pedirLiberacion } from "@/modules/customers/actions";
 import { solicitarAutorizacion, cancelarAutorizacion } from "@/modules/credito/actions";
@@ -109,6 +110,7 @@ type Guardado = {
   mode: "venta" | "prestamo";
   note: string;
   descManual: number | null;
+  subidos?: Record<string, number>;
 };
 type Ultima = { ticket: TicketData };
 
@@ -332,7 +334,11 @@ export function SalesScreen({
   pideEntrega = false,
   apartar = true,
   compraFuera = false,
+  precioVendedor = false,
 }: {
+  /** Ruli: sellers give a discount up to Taller's %, and anyone at the till
+   *  can raise a piece's price for this ticket. The RPC enforces both. */
+  precioVendedor?: boolean;
   /** Ruli: what isn't in Mostrador is bought from a supplier as it is sold. */
   compraFuera?: boolean;
   /** Layaway with an advance ("Apartar"). Ruli turned it off. */
@@ -355,7 +361,7 @@ export function SalesScreen({
   inventariosAjenos?: Record<string, string>;
   /** inventory_id -> name of a supplier's solo-consulta inventory: sold bajo pedido. */
   inventariosConsulta?: Record<string, string>;
-  /** Manual discount is the admin's call; the RPC enforces it too. */
+  /** Gives any manual discount; the RPC enforces it too. */
   esAdmin?: boolean;
   /** Dueño or encargado: releases a blocked customer's credit right here. */
   puedeLiberar?: boolean;
@@ -399,6 +405,12 @@ export function SalesScreen({
   const [importe, setImporte] = useState("");
   const [descManual, setDescManual] = useState<number | null>(null);
   const [editDesc, setEditDesc] = useState(false);
+  // product_id -> higher price typed for this ticket (cents).
+  const [subidos, setSubidos] = useState<Record<string, number>>({});
+  const [editPrecio, setEditPrecio] = useState<string | null>(null);
+  const puedeDescuento = esAdmin || precioVendedor;
+  const topeDesc = esAdmin ? 100 : (reglas.pct.taller ?? 0);
+  const [descPasado, setDescPasado] = useState(false);
   // `previo`: the part this one was opened from (a conversión), to go back to.
   type Detalle = { p: SalesProduct; filas: SalesProduct[]; previo?: Detalle | null };
   const [detalle, setDetalle] = useState<Detalle | null>(null);
@@ -489,7 +501,8 @@ export function SalesScreen({
         setCart(limpio);
         setMode(g.mode ?? "venta");
         setNote(g.note ?? "");
-        if (esAdmin) setDescManual(g.descManual ?? null);
+        if (puedeDescuento && (g.descManual ?? 0) <= topeDesc) setDescManual(g.descManual ?? null);
+        if (precioVendedor) setSubidos(g.subidos ?? {});
         const c = customers.find((x) => x.id === g.customerId);
         if (c) {
           setCustomer(c);
@@ -505,8 +518,8 @@ export function SalesScreen({
   useEffect(() => {
     if (!restaurado) return;
     const vacia = !Object.keys(cart).length;
-    escribir(LS_VENTA, vacia ? null : ({ cart, customerId: customer.id, personaTel: persona?.telefono ?? null, mode, note, descManual } satisfies Guardado));
-  }, [restaurado, cart, customer.id, persona, mode, note, descManual]);
+    escribir(LS_VENTA, vacia ? null : ({ cart, customerId: customer.id, personaTel: persona?.telefono ?? null, mode, note, descManual, subidos } satisfies Guardado));
+  }, [restaurado, cart, customer.id, persona, mode, note, descManual, subidos]);
 
   // ---- Search runs in the database, debounced.
   useEffect(() => {
@@ -629,12 +642,17 @@ export function SalesScreen({
     ? (customer.tipo as (typeof TIPOS_CON_PRECIO)[number])
     : null;
   const pct = descManual ?? (tipo ? (reglas.pct[tipo] ?? 0) : pctCliente);
-  const unit = (productId: string, lista: number) =>
+  const normal = (productId: string, lista: number) =>
     descManual != null ? conDescuento(lista, descManual) : precioCliente(lista, productId, customer, reglas);
+  // A raised price is charged as typed: no discount on top of it.
+  const unit = (productId: string, lista: number) => precioEnTicket(normal(productId, lista), lista, subidos[productId]);
+  const esSubido = (p: SalesProduct) => unit(p.id, p.price_cents) !== normal(p.id, p.price_cents);
   const lines = Object.entries(cart)
     .map(([id, qty]) => ({ product: conocidos[id], qty }))
     .filter((l) => l.product);
-  const subtotal = lines.reduce((s, l) => s + l.product.price_cents * l.qty, 0);
+  // Before discounts; a raised line counts at its raised price.
+  const subtotal = lines.reduce((s, l) => s + (esSubido(l.product) ? unit(l.product.id, l.product.price_cents) : l.product.price_cents) * l.qty, 0);
+  const haySubidos = lines.some((l) => esSubido(l.product));
   const total = lines.reduce((s, l) => s + unit(l.product.id, l.product.price_cents) * l.qty, 0);
   const count = lines.reduce((s, l) => s + l.qty, 0);
   // The counter's own almacén is the oldest; anything else gets bought.
@@ -652,7 +670,7 @@ export function SalesScreen({
   // Whether the customer's own pricing lowers anything (offered as a chip).
   const autoBaja = pctCliente > 0 || (tipo != null && ((reglas.pct[tipo] ?? 0) > 0 || Object.keys(reglas.fijos).some((k) => k.endsWith(`:${tipo}`))));
   const origen: "manual" | "cliente" | "tipo" | null =
-    descManual != null ? (descManual > 0 ? "manual" : null) : total < subtotal ? (tipo ? "tipo" : "cliente") : null;
+    descManual != null ? (descManual > 0 && total < subtotal ? "manual" : null) : total < subtotal ? (tipo ? "tipo" : "cliente") : null;
   const etiquetaDesc =
     origen === "manual"
       ? `Descuento especial · ${pct}%`
@@ -690,7 +708,18 @@ export function SalesScreen({
     setPedido(r.data);
   }
 
+  function ponerDesc(v: number | null) {
+    setDescManual(v);
+    setDescPasado(false);
+  }
+  function ponerSubido(id: string, cents: number | null) {
+    setSubidos(({ [id]: _antes, ...resto }) => (cents == null ? resto : { ...resto, [id]: cents }));
+    setEditPrecio(null);
+  }
+
   function setQty(id: string, qty: number) {
+    // Gone from the cart, gone its price: adding it again starts clean.
+    if (qty <= 0) ponerSubido(id, null);
     setCart((c) => {
       const next = Math.max(0, Math.min(qty, conocidos[id]?.quantity ?? 0));
       if (next === 0) {
@@ -711,6 +740,9 @@ export function SalesScreen({
     setImporte("");
     setDescManual(null);
     setEditDesc(false);
+    setDescPasado(false);
+    setSubidos({});
+    setEditPrecio(null);
     setMode("venta");
   }
   async function pedirLimpiar() {
@@ -798,17 +830,21 @@ export function SalesScreen({
     };
   }, [customer.id, customer.is_system]);
 
-  function submit(metodo?: PaymentMethodVenta, pagos?: PagoSplit[], comprobante?: Comprobante, terminalId?: string | null) {
-    if (!canSubmit) return;
-    const items = lines.map((l) => ({
+  const itemsVenta = () =>
+    lines.map((l) => ({
       product_id: l.product.id,
       qty: l.qty,
       ...(seCompra(l.product) ? { proveedor_id: proveedorDe[l.product.inventory_id!] } : {}),
+      ...(esSubido(l.product) ? { precio_cents: unit(l.product.id, l.product.price_cents) } : {}),
     }));
+
+  function submit(metodo?: PaymentMethodVenta, pagos?: PagoSplit[], comprobante?: Comprobante, terminalId?: string | null) {
+    if (!canSubmit) return;
+    const items = itemsVenta();
     const conCompra = porComprar.length > 0;
     const esFiado = mode === "prestamo";
     const pm: PaymentMethodVenta = metodo ?? "efectivo";
-    const manual = esAdmin && descManual != null ? descManual : null;
+    const manual = descManual;
     // Snapshot now — the cart is cleared before anyone taps "Imprimir".
     const ticketBase = {
       items: lines.map((l) => {
@@ -896,7 +932,7 @@ export function SalesScreen({
     });
   }
 
-  function pedirAutorizacion(items: { product_id: string; qty: number }[], manual: number | null) {
+  function pedirAutorizacion(items: { product_id: string; qty: number; precio_cents?: number }[], manual: number | null) {
     startBloqueo(async () => {
       const r = await solicitarAutorizacion(customer.id, items, manual);
       if (!r.ok) return void toast.error(r.error);
@@ -961,6 +997,8 @@ export function SalesScreen({
 
   function onCta() {
     if (!canSubmit) return;
+    // A price half typed is not on the ticket yet: never charge around it.
+    if (editPrecio) return void toast.info("Falta confirmar el precio: toca Usar o cierra el recuadro.");
     if (porComprar.length) setCompraOpen(true);
     else cobrar();
   }
@@ -984,7 +1022,7 @@ export function SalesScreen({
         toast.error(r.error);
         return;
       }
-      toast.success(`Cotización ${r.data.folio} creada`);
+      toast.success(`Cotización ${r.data.folio} creada`, haySubidos || descManual ? { description: "Sale con los precios normales: el descuento y el precio subido son solo de la venta." } : undefined);
       limpiar();
       router.push(`/cotizaciones/${r.data.id}`);
     });
@@ -1059,17 +1097,31 @@ export function SalesScreen({
             {lines.map((l) => {
               const u = unit(l.product.id, l.product.price_cents);
               return (
-                <li key={l.product.id} className="flex items-center gap-2.5 py-2.5">
+                <li key={l.product.id} className="py-2.5">
+                  <div className="flex items-center gap-2.5">
                   <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-border">
                     <Thumb src={l.product.image_url} alt={l.product.name} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-semibold">{l.product.name}</p>
                     {l.product.sku && <p className="truncate font-mono text-[11px] font-semibold text-foreground/80">{l.product.sku}</p>}
-                    <p className="truncate text-[11px] text-muted-foreground">
-                      {formatMXN(l.product.price_cents).replace(".00", "")} c/u
-                      {!compraFuera && l.product.inventory_name && ` · ${l.product.inventory_name}`}
-                    </p>
+                    {precioVendedor ? (
+                      <button
+                        type="button"
+                        aria-expanded={editPrecio === l.product.id}
+                        aria-label={`Subir el precio de ${l.product.name}`}
+                        onClick={() => setEditPrecio((id) => (id === l.product.id ? null : l.product.id))}
+                        className="flex min-h-8 max-w-full cursor-pointer flex-wrap items-center gap-x-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
+                      >
+                        <span className={cn("tabular-nums", esSubido(l.product) && "font-semibold text-foreground")}>{formatMXN(u)} c/u</span>
+                        <span className="underline underline-offset-2">{esSubido(l.product) ? "Solo este ticket" : "Subir precio"}</span>
+                      </button>
+                    ) : (
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {formatMXN(l.product.price_cents).replace(".00", "")} c/u
+                        {!compraFuera && l.product.inventory_name && ` · ${l.product.inventory_name}`}
+                      </p>
+                    )}
                     {compraFuera && l.product.inventory_name && (
                       <span
                         className={cn(
@@ -1104,6 +1156,17 @@ export function SalesScreen({
                     </button>
                   </div>
                   <span className="w-20 text-right text-sm font-semibold tabular-nums">{formatMXN(u * l.qty)}</span>
+                  </div>
+                  {editPrecio === l.product.id && (
+                    <PrecioTicket
+                      nombre={l.product.name}
+                      minimo={Math.max(l.product.price_cents, normal(l.product.id, l.product.price_cents))}
+                      actual={u}
+                      subido={esSubido(l.product)}
+                      onUsar={(c) => ponerSubido(l.product.id, c)}
+                      onCerrar={() => setEditPrecio(null)}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -1179,16 +1242,17 @@ export function SalesScreen({
       </div>
 
       <div className="space-y-1.5 border-t border-border bg-muted/30 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pb-3">
-        {(origen || esAdmin) && lines.length > 0 && (
+        {(origen || puedeDescuento) && lines.length > 0 && (
           <>
             <div className="flex justify-between text-[13px]">
               <span className="text-muted-foreground">Piezas</span>
               <span className="tabular-nums">{formatMXN(subtotal)}</span>
             </div>
             <div className="flex items-center justify-between gap-2 text-[13px]">
-              {esAdmin ? (
+              {puedeDescuento ? (
                 <button
                   type="button"
+                  aria-expanded={editDesc}
                   onClick={() => setEditDesc((v) => !v)}
                   className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
                 >
@@ -1200,31 +1264,46 @@ export function SalesScreen({
               )}
               {origen && <span className="text-red-700 tabular-nums dark:text-red-400">−{formatMXN(subtotal - total)}</span>}
             </div>
-            {esAdmin && editDesc && (
+            {puedeDescuento && editDesc && (
               <div className="flex flex-wrap gap-1.5 pt-1">
+                {!esAdmin && (
+                  <p className="w-full text-xs text-muted-foreground">
+                    {topeDesc > 0 ? `Hasta ${topeDesc}%, el de Taller` : "Taller está en 0%. El dueño lo cambia en Configuración."}
+                  </p>
+                )}
                 {autoBaja && (
-                  <Chip active={descManual == null} onClick={() => setDescManual(null)}>
+                  <Chip active={descManual == null} onClick={() => ponerDesc(null)}>
                     {tipo ? NOMBRE_TIPO[tipo] : `Cliente ${pctCliente}%`}
                   </Chip>
                 )}
-                <Chip active={descManual === 0 || (descManual == null && !autoBaja)} onClick={() => setDescManual(autoBaja ? 0 : null)}>
+                <Chip active={descManual === 0 || (descManual == null && !autoBaja)} onClick={() => ponerDesc(autoBaja ? 0 : null)}>
                   Sin
                 </Chip>
-                {DESCUENTOS.map((d) => (
-                  <Chip key={d} active={descManual === d} onClick={() => setDescManual(d)}>
+                {[...new Set([...DESCUENTOS.filter((d) => d < topeDesc), ...(esAdmin ? [] : topeDesc > 0 ? [topeDesc] : [])])].map((d) => (
+                  <Chip key={d} active={descManual === d} onClick={() => ponerDesc(d)}>
                     {d}%
                   </Chip>
                 ))}
-                <input
-                  inputMode="decimal"
-                  aria-label="Otro porcentaje"
-                  placeholder="Otro %"
-                  className="h-9 w-20 rounded-full border border-border bg-background px-3 text-sm outline-hidden"
-                  onChange={(e) => {
-                    const v = Number(e.target.value.replace(",", "."));
-                    if (v > 0 && v <= 100) setDescManual(Math.round(v * 100) / 100);
-                  }}
-                />
+                {topeDesc > 0 && (
+                  <input
+                    inputMode="decimal"
+                    aria-label="Otro porcentaje"
+                    aria-invalid={descPasado}
+                    placeholder="Otro %"
+                    className={cn("h-9 w-20 rounded-full border bg-background px-3 text-sm outline-hidden", descPasado ? "border-red-500" : "border-border")}
+                    onChange={(e) => {
+                      const v = Number(e.target.value.replace(",", "."));
+                      setDescPasado(v > topeDesc);
+                      if (v > 0 && v <= topeDesc) setDescManual(Math.round(v * 100) / 100);
+                    }}
+                  />
+                )}
+                {descPasado && (
+                  <p role="alert" className="w-full text-xs text-red-700 dark:text-red-400">
+                    El máximo es {topeDesc}%.{!esAdmin && " Para más, pídeselo al dueño."}
+                  </p>
+                )}
+                {haySubidos && pct > 0 && <p className="w-full text-xs text-muted-foreground">No aplica a las piezas con precio subido.</p>}
               </div>
             )}
           </>
@@ -1699,7 +1778,7 @@ export function SalesScreen({
                 ) : (
                   <Button
                     variant="secondary"
-                    onClick={() => pedirAutorizacion(lines.map((l) => ({ product_id: l.product.id, qty: l.qty })), esAdmin && descManual != null ? descManual : null)}
+                    onClick={() => pedirAutorizacion(itemsVenta(), descManual)}
                     loading={enBloqueo}
                   >
                     Pedir autorización

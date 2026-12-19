@@ -30,7 +30,7 @@ async function nombreCliente(customerId: string): Promise<string> {
 /** The seller asks. Null when the note isn't blocked after all. */
 export async function solicitarAutorizacion(
   customerId: string,
-  items: { product_id: string; qty: number }[],
+  items: { product_id: string; qty: number; precio_cents?: number }[],
   descuentoPct: number | null,
 ): Promise<ActionResult<{ id: string | null }>> {
   return attempt("solicitarAutorizacion", async () => {

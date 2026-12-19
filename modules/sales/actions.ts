@@ -92,7 +92,12 @@ async function assertCompraConProveedor(items: CartLine[]): Promise<void> {
 }
 
 const paraRpc = (items: CartLine[]) =>
-  items.map((i) => ({ product_id: i.product_id, qty: i.qty, ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}) }));
+  items.map((i) => ({
+    product_id: i.product_id,
+    qty: i.qty,
+    ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}),
+    ...(i.precio_cents ? { precio_cents: i.precio_cents } : {}),
+  }));
 
 // Register a sale atomically via the register_sale() RPC: it locks each product
 // row, rejects oversell, and writes sale + items + stock movements in one tx.
@@ -107,7 +112,7 @@ export async function registerSale(
   // up to the sale total and marks the sale 'mixto'; one entry is treated as a
   // plain single-method sale.
   pagos?: PagoSplit[],
-  /** Admin-only override of the customer's discount; the RPC checks the role. */
+  /** Override of the customer's discount. The RPC caps it for anyone but the admin. */
   descuentoPct?: number | null,
 ): Promise<{ saleId: string }> {
   const { userId } = await auth();

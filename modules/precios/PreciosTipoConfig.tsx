@@ -7,14 +7,9 @@ import { Tags, X } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { formatMXN } from "@/lib/money";
+import { formatMXN, leerPesos } from "@/lib/money";
 import { NOMBRE_TIPO, TIPOS_CON_PRECIO, type ReglasPrecio, type TipoConPrecio } from "./reglas";
 import { buscarPiezas, fijarPrecio, guardarPctTipos, type PiezaPrecio } from "./actions";
-
-const pesos = (s: string) => {
-  const n = Number(s.replace(/[$,\s]/g, ""));
-  return s.trim() && n > 0 ? Math.round(n * 100) : null;
-};
 
 /** Configuración → what each customer type pays. Owner-only. */
 export function PreciosTipoConfig({
@@ -49,7 +44,7 @@ export function PreciosTipoConfig({
   }
 
   function fijar(p: PiezaPrecio, tipo: TipoConPrecio, valor: string) {
-    const cents = pesos(valor);
+    const cents = leerPesos(valor);
     if (cents === (reglas.fijos[`${p.id}:${tipo}`] ?? null)) return;
     start(async () => {
       const r = await fijarPrecio(p.id, tipo, cents);

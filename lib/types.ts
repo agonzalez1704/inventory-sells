@@ -79,6 +79,8 @@ export interface CartLine {
   qty: number;
   /** Ruli: not in Mostrador, so the sale buys it from this supplier. */
   proveedor_id?: string;
+  /** Ruli: a higher price typed at the till for this ticket only. */
+  precio_cents?: number;
 }
 
 // One inventory row parsed from an import (Excel/CSV/PDF), pre-commit.

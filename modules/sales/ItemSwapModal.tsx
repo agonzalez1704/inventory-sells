@@ -18,7 +18,8 @@ export type SwapProduct = Pick<
   "id" | "sku" | "name" | "size" | "price_cents" | "quantity"
 > & { inventory_name?: string | null };
 
-export type SwapItem = { product_id: string | null; qty: number };
+/** unit_price_cents: what the customer was charged; a piece that stays keeps it. */
+export type SwapItem = { product_id: string | null; qty: number; unit_price_cents?: number | null };
 
 function Stepper({
   value,
@@ -105,6 +106,20 @@ export function ItemSwapModal({
     return m;
   }, [currentItems]);
 
+  // Same rule as editar_items / editar_fiado: pieces that stay keep the price
+  // the customer was given, new ones take the catalog's.
+  const dado = useMemo(() => {
+    const m: Record<string, { qty: number; cents: number }> = {};
+    for (const it of currentItems) {
+      if (!it.product_id || !it.unit_price_cents) continue;
+      const x = (m[it.product_id] ??= { qty: 0, cents: 0 });
+      x.qty += it.qty;
+      x.cents += it.unit_price_cents * it.qty;
+    }
+    return m;
+  }, [currentItems]);
+  const precio = (p: SwapProduct) => (dado[p.id] ? Math.round(dado[p.id].cents / dado[p.id].qty) : p.price_cents);
+
   const [cart, setCart] = useState<Record<string, number>>(initialQ);
 
   // Resolve the sale's own lines first, before anything can be edited.
@@ -146,7 +161,7 @@ export function ItemSwapModal({
   const lines = Object.entries(cart)
     .map(([id, qty]) => ({ product: byId[id], qty }))
     .filter((l) => l.product);
-  const total = lines.reduce((s, l) => s + l.product.price_cents * l.qty, 0);
+  const total = lines.reduce((s, l) => s + precio(l.product) * l.qty, 0);
 
   function add(p: SwapProduct) {
     setCart((c) => {
@@ -205,7 +220,7 @@ export function ItemSwapModal({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{l.product.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {formatMXN(l.product.price_cents)} c/u
+                      {formatMXN(precio(l.product))} c/u
                     </p>
                   </div>
                   <Stepper

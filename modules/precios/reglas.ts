@@ -25,6 +25,12 @@ export type ClientePrecio = { tipo?: string | null; descuento_pct?: number | nul
 
 const conPct = (lista: number, pct: number) => Math.round((lista * (100 - pct)) / 100);
 
+/** What a line charges when the till typed a price for it: never below the
+ *  normal one (same rule as precio_en_ticket in the database). */
+export function precioEnTicket(normal: number, lista: number, subido?: number | null): number {
+  return subido && subido > Math.max(lista, normal) ? subido : normal;
+}
+
 export function precioCliente(lista: number, productId: string, c: ClientePrecio, r: ReglasPrecio): number {
   if (!c || c.is_system) return lista;
   const propio = Number(c.descuento_pct) || 0;
