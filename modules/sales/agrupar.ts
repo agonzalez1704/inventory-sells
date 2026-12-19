@@ -46,6 +46,22 @@ export function almacenesDe(filas: { quantity: number; inventory_name?: string |
   return f?.inventory_name ? [nombre(f)] : [];
 }
 
+/** The same part sold at two prices (1 from Mostrador, 2 bought at Guadalajara's)
+ *  is two lines but one piece to return: total pieces at their average price,
+ *  the same sum devolver_items does. */
+export function juntarLineas<T extends { product_id: string | null; qty: number; unit_price_cents: number }>(items: T[]): T[] {
+  const m = new Map<string | null, T>();
+  for (const it of items) {
+    const ya = m.get(it.product_id);
+    if (!ya) m.set(it.product_id, it);
+    else {
+      const qty = ya.qty + it.qty;
+      m.set(it.product_id, { ...ya, qty, unit_price_cents: (ya.qty * ya.unit_price_cents + it.qty * it.unit_price_cents) / qty });
+    }
+  }
+  return [...m.values()].map((l) => ({ ...l, unit_price_cents: Math.round(l.unit_price_cents) }));
+}
+
 /** Brands that share this part number: more than one is different parts. */
 export function marcasDe(filas: { brand?: string | null }[]): string[] {
   return [...new Set(filas.map((f) => (f.brand ?? "").trim().toUpperCase()).filter(Boolean))];

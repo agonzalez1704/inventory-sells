@@ -10,6 +10,7 @@ import { assertVentaPermitida } from "@/modules/sucursales/guard";
 import { toCents } from "@/lib/money";
 import { notifyNuevaVenta, notifyAbono, notifyCancelacion, notifySurtidoNuevo } from "@/lib/push";
 import type { CartLine, PaymentMethod, PaymentMethodVenta } from "@/lib/types";
+import { MARCA } from "@/lib/marca";
 import type { SaleWithItems } from "./RecentSales";
 
 // Search completed sales by creator (seller), customer, sold products, or total.
@@ -74,6 +75,25 @@ export async function buscarVentas(q: string): Promise<SaleWithItems[]> {
     }));
 }
 
+// Ruli sells only from Mostrador: a piece from any other almacén must say who
+// it is bought from. The RPC does the purchase; this refuses a till that
+// skipped the step (an old tab, a piece that moved meanwhile).
+async function assertCompraConProveedor(items: CartLine[]): Promise<void> {
+  if (MARCA.id !== "ruli") return;
+  const sin = items.filter((i) => !i.proveedor_id).map((i) => i.product_id);
+  if (!sin.length) return;
+  const [{ data: inv }, { data: prods }] = await Promise.all([
+    insforgeAdmin.database.from("inventories").select("id").order("created_at", { ascending: true }).limit(1),
+    insforgeAdmin.database.from("products").select("name, inventory_id").in("id", sin),
+  ]);
+  const mostrador = ((inv ?? []) as { id: string }[])[0]?.id;
+  const fuera = ((prods ?? []) as { name: string; inventory_id: string }[]).find((p) => p.inventory_id !== mostrador);
+  if (fuera) throw new Error(`"${fuera.name}" no está en Mostrador: elige a qué proveedor se le compra.`);
+}
+
+const paraRpc = (items: CartLine[]) =>
+  items.map((i) => ({ product_id: i.product_id, qty: i.qty, ...(i.proveedor_id ? { proveedor_id: i.proveedor_id } : {}) }));
+
 // Register a sale atomically via the register_sale() RPC: it locks each product
 // row, rejects oversell, and writes sale + items + stock movements in one tx.
 // A sale is the one thing store credit can pay for.
@@ -94,13 +114,13 @@ export async function registerSale(
   if (!userId) throw new Error("No autenticado");
   if (items.length === 0) throw new Error("Carrito vacío");
   // Branch-linked stock only sells from its own counter.
-  await assertVentaPermitida(userId, items.map((i) => i.product_id));
+  await Promise.all([assertVentaPermitida(userId, items.map((i) => i.product_id)), assertCompraConProveedor(items)]);
 
   const insforge = await createInsForgeServerClient();
   // register_sale copies the customer's name into customer_name from the id,
   // so the ticket/history keep one source of truth.
   const { data, error } = await insforge.database.rpc("register_sale", {
-    p_items: items.map((i) => ({ product_id: i.product_id, qty: i.qty })),
+    p_items: paraRpc(items),
     p_payment_method: paymentMethod,
     p_customer_id: customerId ?? null,
     // A split, OR anything paid with store credit: a credit-only sale is one
@@ -185,14 +205,14 @@ export async function registerLoan(
     if (!userId) throw new Error("No autenticado");
     if (items.length === 0) throw new Error("Carrito vacío");
     // Same physical rule as a sale: a fiado moves the stock out now.
-    await assertVentaPermitida(userId, items.map((i) => i.product_id));
+    await Promise.all([assertVentaPermitida(userId, items.map((i) => i.product_id)), assertCompraConProveedor(items)]);
     // Whether a debt can be anonymous is the shop's rule, so the check is not
     // repeated here — the RPC reads the shop's config and its message is the one
     // worth showing. A copy here could only drift out of step with it.
 
     const insforge = await createInsForgeServerClient();
     const { data, error } = await insforge.database.rpc("register_loan", {
-      p_items: items.map((i) => ({ product_id: i.product_id, qty: i.qty })),
+      p_items: paraRpc(items),
       p_customer_id: customerId ?? null,
       p_note: note?.trim() || null,
       ...(descuentoPct != null ? { p_descuento_pct: descuentoPct } : {}),

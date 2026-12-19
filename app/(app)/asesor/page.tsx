@@ -3,11 +3,11 @@ import { listarConversaciones } from "@/modules/agent/bandeja-actions";
 import { BandejaView } from "@/modules/agent/BandejaView";
 
 
-export default async function AsesorPage() {
+export default async function AsesorPage({ searchParams }: { searchParams: Promise<{ chat?: string }> }) {
   // This page had no guard at all: any signed-in session could read every
   // customer's WhatsApp conversation. Sellers and admins, as agreed.
   await requirePagePermiso("pos_vender");
-  const [inicial, perms] = await Promise.all([listarConversaciones(), permisosDe()]);
+  const [inicial, perms, { chat }] = await Promise.all([listarConversaciones(), permisosDe(), searchParams]);
 
   return (
     <section className="space-y-5">
@@ -18,7 +18,7 @@ export default async function AsesorPage() {
           detiene solo.
         </p>
       </div>
-      <BandejaView inicial={inicial} puedeEnsenar={perms.has("admin_total")} />
+      <BandejaView inicial={inicial} abrir={chat ?? null} puedeEnsenar={perms.has("admin_total")} />
     </section>
   );
 }

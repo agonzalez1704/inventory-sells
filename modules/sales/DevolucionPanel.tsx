@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { useIsMobile } from "@/components/use-is-mobile";
 import { devolverItems } from "./actions";
+import { juntarLineas } from "./agrupar";
 import type { VentaLista } from "./VentasView";
 
 const METODOS: [PaymentMethod, string][] = [
@@ -43,7 +44,7 @@ export function DevolucionPanel({
 
   useEffect(() => {
     if (!open) return;
-    const unaLinea = venta.sale_items.filter((i) => i.product_id);
+    const unaLinea = juntarLineas(venta.sale_items.filter((i) => i.product_id));
     setQty(unaLinea.length === 1 && unaLinea[0].qty === 1 ? { [unaLinea[0].product_id!]: 1 } : {});
     // A split or store-credit sale has no single method to refund with.
     setMetodo(
@@ -54,7 +55,7 @@ export function DevolucionPanel({
     setMotivo("");
   }, [open, venta]);
 
-  const lineas = useMemo(() => venta.sale_items.filter((it) => it.product_id), [venta.sale_items]);
+  const lineas = useMemo(() => juntarLineas(venta.sale_items.filter((it) => it.product_id)), [venta.sale_items]);
   const total = lineas.reduce((s, l) => s + l.unit_price_cents * (qty[l.product_id!] ?? 0), 0);
   const piezas = lineas.reduce((s, l) => s + (qty[l.product_id!] ?? 0), 0);
 

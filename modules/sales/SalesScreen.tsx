@@ -64,6 +64,7 @@ import { useLongPress } from "./useLongPress";
 import type { PrecioBase } from "./pos-prefs";
 import { registerSale, registerLoan, ventaEntrega, ventaPidio, type EntregaVenta, type PagoSplit } from "./actions";
 import { EntregaPicker } from "./EntregaPicker";
+import { CompraPanel, PedidosDeVenta, type GrupoCompra } from "./CompraPanel";
 import { liberarCreditoHoy, pedirLiberacion } from "@/modules/customers/actions";
 import { solicitarAutorizacion, cancelarAutorizacion } from "@/modules/credito/actions";
 import { unwrap } from "@/lib/errors";
@@ -330,7 +331,10 @@ export function SalesScreen({
   reglas = SIN_REGLAS,
   pideEntrega = false,
   apartar = true,
+  compraFuera = false,
 }: {
+  /** Ruli: what isn't in Mostrador is bought from a supplier as it is sold. */
+  compraFuera?: boolean;
   /** Layaway with an advance ("Apartar"). Ruli turned it off. */
   apartar?: boolean;
   /** Ruli: every sale and note says presencial or a domicilio. */
@@ -388,6 +392,9 @@ export function SalesScreen({
   const [persona, setPersona] = useState<Persona | null>(null);
   const [note, setNote] = useState("");
   const [entrega, setEntrega] = useState<EntregaVenta>({ entrega: "presencial" });
+  // inventory_id -> who its pieces are bought from in this sale.
+  const [proveedorDe, setProveedorDe] = useState<Record<string, string>>({});
+  const [compraOpen, setCompraOpen] = useState(false);
   // "Importe": cash guarantee left with a credit note. Pesos as typed.
   const [importe, setImporte] = useState("");
   const [descManual, setDescManual] = useState<number | null>(null);
@@ -408,7 +415,7 @@ export function SalesScreen({
   // Search by car: the counter's first question at Ruli.
   const [modo, setModo] = useState<"texto" | "vehiculo">("texto");
   const [pedidosPrevios, setPedidosPrevios] = useState<DemandaReciente[]>([]);
-  const [recibo, setRecibo] = useState<{ ticket: TicketData; usoSaldo: number; saldoRestante: number } | null>(null);
+  const [recibo, setRecibo] = useState<{ ticket: TicketData; usoSaldo: number; saldoRestante: number; conCompra: boolean } | null>(null);
   const [ultima, setUltima] = useState<Ultima | null>(null);
   const [restaurado, setRestaurado] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -630,6 +637,18 @@ export function SalesScreen({
   const subtotal = lines.reduce((s, l) => s + l.product.price_cents * l.qty, 0);
   const total = lines.reduce((s, l) => s + unit(l.product.id, l.product.price_cents) * l.qty, 0);
   const count = lines.reduce((s, l) => s + l.qty, 0);
+  // The counter's own almacén is the oldest; anything else gets bought.
+  const seCompra = (p: SalesProduct) => compraFuera && !!p.inventory_id && (inventarios[p.inventory_id]?.orden ?? 0) > 0;
+  const porComprar: GrupoCompra[] = [];
+  for (const l of lines) {
+    if (!seCompra(l.product)) continue;
+    const inventoryId = l.product.inventory_id!;
+    let g = porComprar.find((x) => x.inventoryId === inventoryId);
+    if (!g) porComprar.push((g = { inventoryId, almacen: inventarios[inventoryId].name, piezas: [] }));
+    g.piezas.push({ nombre: l.product.name, qty: l.qty });
+  }
+  const piezasPorComprar = porComprar.reduce((s, g) => s + g.piezas.reduce((k, p) => k + p.qty, 0), 0);
+  const elegirProveedor = useCallback((inv: string, prov: string) => setProveedorDe((m) => ({ ...m, [inv]: prov })), []);
   // Whether the customer's own pricing lowers anything (offered as a chip).
   const autoBaja = pctCliente > 0 || (tipo != null && ((reglas.pct[tipo] ?? 0) > 0 || Object.keys(reglas.fijos).some((k) => k.endsWith(`:${tipo}`))));
   const origen: "manual" | "cliente" | "tipo" | null =
@@ -687,6 +706,7 @@ export function SalesScreen({
     setCustomer(mostrador);
     setPersona(null);
     setEntrega({ entrega: "presencial" });
+    setProveedorDe({});
     setNote("");
     setImporte("");
     setDescManual(null);
@@ -780,7 +800,12 @@ export function SalesScreen({
 
   function submit(metodo?: PaymentMethodVenta, pagos?: PagoSplit[], comprobante?: Comprobante, terminalId?: string | null) {
     if (!canSubmit) return;
-    const items = lines.map((l) => ({ product_id: l.product.id, qty: l.qty }));
+    const items = lines.map((l) => ({
+      product_id: l.product.id,
+      qty: l.qty,
+      ...(seCompra(l.product) ? { proveedor_id: proveedorDe[l.product.inventory_id!] } : {}),
+    }));
+    const conCompra = porComprar.length > 0;
     const esFiado = mode === "prestamo";
     const pm: PaymentMethodVenta = metodo ?? "efectivo";
     const manual = esAdmin && descManual != null ? descManual : null;
@@ -841,7 +866,7 @@ export function SalesScreen({
         }
         const ticket: TicketData = { folio: saleId, fecha: new Date().toISOString(), ...ticketBase, qr };
         const usoSaldo = (pagos ?? []).find((p) => p.metodo === "saldo")?.monto_cents ?? 0;
-        setRecibo({ ticket, usoSaldo, saldoRestante: Math.max(0, saldo - usoSaldo) });
+        setRecibo({ ticket, usoSaldo, saldoRestante: Math.max(0, saldo - usoSaldo), conCompra });
         setUltima({ ticket });
         escribir(LS_ULTIMA, { ticket });
         limpiar();
@@ -936,6 +961,10 @@ export function SalesScreen({
 
   function onCta() {
     if (!canSubmit) return;
+    if (porComprar.length) setCompraOpen(true);
+    else cobrar();
+  }
+  function cobrar() {
     if (mode === "prestamo") submit();
     else setPaymentOpen(true);
   }
@@ -963,7 +992,7 @@ export function SalesScreen({
 
   // ---- Keyboard: F2 charges, F4 switches to credit, Esc clears. Any other
   // key typed with focus nowhere lands in the search (a USB scanner too).
-  const hayOverlay = paymentOpen || apartarOpen || !!pedido || carritoOpen || escaneando || !!detalle || !!recibo || catsAbiertas;
+  const hayOverlay = paymentOpen || compraOpen || apartarOpen || !!pedido || carritoOpen || escaneando || !!detalle || !!recibo || catsAbiertas;
   const teclado = useRef({ onCta, pedirLimpiar, hayOverlay, query });
   teclado.current = { onCta, pedirLimpiar, hayOverlay, query };
   useEffect(() => {
@@ -1039,8 +1068,20 @@ export function SalesScreen({
                     {l.product.sku && <p className="truncate font-mono text-[11px] font-semibold text-foreground/80">{l.product.sku}</p>}
                     <p className="truncate text-[11px] text-muted-foreground">
                       {formatMXN(l.product.price_cents).replace(".00", "")} c/u
-                      {l.product.inventory_name && ` · ${l.product.inventory_name}`}
+                      {!compraFuera && l.product.inventory_name && ` · ${l.product.inventory_name}`}
                     </p>
+                    {compraFuera && l.product.inventory_name && (
+                      <span
+                        className={cn(
+                          "mt-0.5 inline-block rounded-lg px-2 py-0.5 text-[11px] font-semibold leading-tight",
+                          seCompra(l.product)
+                            ? "bg-amber-100 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200"
+                            : "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300",
+                        )}
+                      >
+                        {seCompra(l.product) ? `Se compra · ${l.product.inventory_name}` : "En mostrador"}
+                      </span>
+                    )}
                   </div>
                   <div className="flex h-9 items-center overflow-hidden rounded-lg border border-border">
                     <button
@@ -1188,6 +1229,12 @@ export function SalesScreen({
             )}
           </>
         )}
+        {piezasPorComprar > 0 && (
+          <p className="mb-1.5 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            <b>{piezasPorComprar === 1 ? "1 pieza no está en Mostrador." : `${piezasPorComprar} piezas no están en Mostrador.`}</b> Al cobrar se{" "}
+            {piezasPorComprar === 1 ? "le pide" : "le piden"} al proveedor por WhatsApp y la venta sale de Mostrador.
+          </p>
+        )}
         <div className="flex items-baseline justify-between">
           <span className="text-[15px] font-semibold">Total</span>
           <span className="text-[26px] font-bold tracking-tight tabular-nums">
@@ -1201,7 +1248,9 @@ export function SalesScreen({
           loading={pending}
           disabled={!canSubmit}
         >
-          {mode === "prestamo" ? (
+          {porComprar.length > 0 ? (
+            mode === "prestamo" ? "Elegir proveedor y registrar" : "Elegir proveedor y cobrar"
+          ) : mode === "prestamo" ? (
             "Registrar crédito"
           ) : (
             <>
@@ -1543,6 +1592,20 @@ export function SalesScreen({
         </DrawerContent>
       </Drawer>
 
+      <CompraPanel
+        open={compraOpen}
+        grupos={porComprar}
+        elegidos={proveedorDe}
+        onElegir={elegirProveedor}
+        total={total}
+        credito={mode === "prestamo"}
+        onClose={() => setCompraOpen(false)}
+        onSeguir={() => {
+          setCompraOpen(false);
+          cobrar();
+        }}
+      />
+
       <PaymentSheet
         open={paymentOpen}
         onClose={() => setPaymentOpen(false)}
@@ -1675,7 +1738,9 @@ export function SalesScreen({
       )}
 
       {recibo && (
-        <ReciboImpreso ticket={recibo.ticket} usoSaldo={recibo.usoSaldo} saldoRestante={recibo.saldoRestante} onClose={() => setRecibo(null)} />
+        <ReciboImpreso ticket={recibo.ticket} usoSaldo={recibo.usoSaldo} saldoRestante={recibo.saldoRestante} onClose={() => setRecibo(null)}>
+          {recibo.conCompra && <PedidosDeVenta saleId={recibo.ticket.folio} />}
+        </ReciboImpreso>
       )}
 
       {catsAbiertas && (

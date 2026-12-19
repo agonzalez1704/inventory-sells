@@ -39,12 +39,15 @@ export function ReciboImpreso({
   usoSaldo = 0,
   saldoRestante = 0,
   onClose,
+  children,
 }: {
   ticket: TicketData;
   /** Store credit spent on this sale, and what the customer keeps. */
   usoSaldo?: number;
   saldoRestante?: number;
   onClose: () => void;
+  /** Above the ticket: what still needs attention after charging. */
+  children?: React.ReactNode;
 }) {
   const [impreso, setImpreso] = useState(false);
   const [sinMotion, setSinMotion] = useState(false);
@@ -71,6 +74,7 @@ export function ReciboImpreso({
       onClick={onClose}
     >
       <div className="w-full max-w-[340px]" onClick={(e) => e.stopPropagation()}>
+        {children}
         {/* The machine: a slab with a lit status dot and the feed slot. */}
         <div className="relative z-10 rounded-2xl border border-border bg-linear-to-b from-muted to-background p-4 shadow-pop">
           <div className="flex items-center justify-between">

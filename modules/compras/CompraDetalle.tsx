@@ -213,9 +213,11 @@ export function CompraDetalle({
 
   function cancelar() {
     setConfirmarCancelar(
-      compra.estado === "recibida"
-        ? "Esto devolverá al inventario todo lo que entró con esta factura."
-        : "La compra quedará cancelada y no se podrá recibir.",
+      compra.sale_id
+        ? "Las piezas salen de Mostrador y regresan al almacén de donde se tomaron. Avísale al proveedor: el pedido ya se le mandó."
+        : compra.estado === "recibida"
+          ? "Esto devolverá al inventario todo lo que entró con esta factura."
+          : "La compra quedará cancelada y no se podrá recibir.",
     );
   }
 
@@ -240,7 +242,7 @@ export function CompraDetalle({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">
-                {compra.folio_factura || "Sin folio"}
+                {compra.folio_factura || compra.folio_pedido || "Sin folio"}
               </h1>
               <Badge
                 tone={

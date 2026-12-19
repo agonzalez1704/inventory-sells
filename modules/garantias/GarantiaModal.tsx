@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import { juntarLineas } from "@/modules/sales/agrupar";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { formatMXN } from "@/lib/money";
@@ -80,8 +81,7 @@ export function GarantiaModal({
   const lineas = useMemo(
     () =>
       sale
-        ? sale.sale_items
-            .filter((it) => it.product_id)
+        ? juntarLineas(sale.sale_items.filter((it) => it.product_id))
             .map((it) => ({
               product_id: it.product_id as string,
               nombre: it.products?.name ?? "Producto",
@@ -89,7 +89,7 @@ export function GarantiaModal({
               sold: it.qty,
               unit: it.unit_price_cents,
             }))
-        : lineasBuscadas.map((l) => ({
+        : juntarLineas(lineasBuscadas).map((l) => ({
             product_id: l.product_id,
             nombre: l.nombre,
             sku: l.sku,

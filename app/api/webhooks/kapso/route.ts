@@ -10,6 +10,7 @@ import { enviarTexto, descargarMedia } from "@/lib/kapso";
 import { mandarFotos } from "@/modules/agent/fotos";
 import { verificarEntradaTienda } from "@/modules/tienda/entrada-wa";
 import { atiendeTaller } from "@/modules/agent/taller";
+import { proveedorContesta } from "@/modules/compras/pedido";
 
 export const maxDuration = 60;
 
@@ -157,6 +158,12 @@ export async function POST(req: Request) {
 
   // What goes in the thread: the staff must see that a photo came in.
   const entrada = texto || `[${tipoSinTexto}]`;
+
+  // A supplier answering an order we sent: for a person, never for the agent.
+  // A failure here falls through to the usual path rather than losing them.
+  if (telefono && (await proveedorContesta(telefono, clave, entrada).catch((e) => (console.error("proveedorContesta:", e), false)))) {
+    return new Response(null, { status: 200 });
+  }
 
   // A human already took over this conversation: pause the bot. Record the
   // customer's message (so history is intact when it returns to the bot), but

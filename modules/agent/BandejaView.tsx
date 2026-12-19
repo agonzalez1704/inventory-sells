@@ -62,15 +62,20 @@ function agrupar(convs: ConversacionBandeja[]): Grupo[] {
 
 export function BandejaView({
   inicial,
+  abrir = null,
   puedeEnsenar = false,
 }: {
+  /** A conversation to open on arrival (?chat=), from a notification. */
+  abrir?: string | null;
   inicial: ConversacionBandeja[];
   /** Admins can teach the agent from any of its replies. */
   puedeEnsenar?: boolean;
 }) {
   const [convs, setConvs] = useState(inicial);
   const grupos = useMemo(() => agrupar(convs), [convs]);
-  const [sel, setSel] = useState<string | null>(grupos[0]?.key ?? null);
+  const [sel, setSel] = useState<string | null>(
+    (grupos.find((g) => g.convs.some((c) => c.clave === abrir)) ?? grupos[0])?.key ?? null,
+  );
   const grupo = grupos.find((g) => g.key === sel) ?? null;
   // Which of the group's numbers the reply goes to; default its newest.
   const [destino, setDestino] = useState<string | null>(null);

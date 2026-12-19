@@ -77,6 +77,8 @@ export interface Sale {
 export interface CartLine {
   product_id: string;
   qty: number;
+  /** Ruli: not in Mostrador, so the sale buys it from this supplier. */
+  proveedor_id?: string;
 }
 
 // One inventory row parsed from an import (Excel/CSV/PDF), pre-commit.

@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { Plus, Search, FileText, Clock, AlertTriangle } from "lucide-react";
 import { formatMXN } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -10,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import type { Compra, CompraEstado, CuentaPorPagar } from "./actions";
+import { Modal } from "@/components/ui/modal";
+import { mandarPedidoDeCompra, ponerCostoCompra, type Compra, type CompraEstado, type CuentaPorPagar } from "./actions";
 
 const TONO: Record<CompraEstado, "neutral" | "accent" | "warning"> = {
   borrador: "warning",
@@ -31,6 +34,15 @@ export function capturado(c: Compra): number {
   return (c.compra_items ?? []).reduce((s, i) => s + Number(i.line_total_cents ?? 0), 0);
 }
 
+const sinCosto = (c: Compra) =>
+  c.venta && c.estado === "recibida" ? (c.compra_items ?? []).filter((i) => !Number(i.costo_unitario_cents)) : [];
+
+const FILTROS = [
+  ["todas", "Todas", () => true],
+  ["venta", "De una venta", (c: Compra) => !!c.venta],
+  ["costo", "Falta costo", (c: Compra) => sinCosto(c).length > 0],
+] as const;
+
 export function ComprasView({
   compras,
   porPagar,
@@ -39,15 +51,18 @@ export function ComprasView({
   porPagar: CuentaPorPagar[];
 }) {
   const [query, setQuery] = useState("");
+  const [filtro, setFiltro] = useState<(typeof FILTROS)[number][0]>("todas");
+  const [costoDe, setCostoDe] = useState<Compra | null>(null);
 
   const filtradas = useMemo(() => {
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (!tokens.length) return compras;
-    return compras.filter((c) => {
-      const hay = `${c.folio_factura ?? ""} ${c.proveedores?.nombre ?? ""}`.toLowerCase();
+    const pasa = FILTROS.find(([k]) => k === filtro)![2];
+    return compras.filter(pasa).filter((c) => {
+      const piezas = c.venta ? (c.compra_items ?? []).map((i) => `${i.products?.sku} ${i.products?.name}`).join(" ") : "";
+      const hay = `${c.folio_factura ?? ""} ${c.folio_pedido ?? ""} ${c.proveedores?.nombre ?? ""} ${piezas}`.toLowerCase();
       return tokens.every((t) => hay.includes(t));
     });
-  }, [compras, query]);
+  }, [compras, query, filtro]);
 
   const borradores = filtradas.filter((c) => c.estado === "borrador").length;
 
@@ -122,6 +137,26 @@ export function ComprasView({
         />
       </div>
 
+      {compras.some((c) => c.venta) && (
+        <div className="flex flex-wrap gap-2">
+          {FILTROS.map(([k, nombre, pasa]) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={filtro === k}
+              onClick={() => setFiltro(k)}
+              className={cn(
+                "h-10 cursor-pointer rounded-full border px-4 text-sm font-medium tabular-nums",
+                filtro === k ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background hover:bg-muted",
+              )}
+            >
+              {nombre}
+              {k !== "todas" && ` · ${compras.filter(pasa).length}`}
+            </button>
+          ))}
+        </div>
+      )}
+
       {filtradas.length === 0 ? (
         <EmptyState
           icon={FileText}
@@ -138,13 +173,14 @@ export function ComprasView({
             const cap = capturado(c);
             const descuadre = c.total_factura_cents > 0 && cap !== c.total_factura_cents;
             return (
-              <Link key={c.id} href={`/compras/${c.id}`} className="block">
-                <Card className="p-4 transition-colors hover:bg-muted/40">
+              <Card key={c.id} className="transition-colors hover:bg-muted/40">
+                <Link href={`/compras/${c.id}`} className="block p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-medium">{c.folio_factura || "Sin folio"}</p>
+                        <p className="font-medium">{c.folio_factura || c.folio_pedido || "Sin folio"}</p>
                         <Badge tone={TONO[c.estado]}>{ETIQUETA[c.estado]}</Badge>
+                        {c.venta && <InsigniasVenta c={c} />}
                         {c.condicion === "credito" && (
                           <Badge tone="neutral">
                             <Clock className="mr-1 inline h-3 w-3" />
@@ -163,22 +199,141 @@ export function ComprasView({
                         {c.proveedores?.nombre ?? "—"} · {fecha(c.fecha_ingreso)}
                         {c.condicion === "credito" && ` · vence ${fecha(c.vence_el)}`}
                       </p>
+                      {c.venta && (
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {(c.compra_items ?? []).map((i) => `${i.qty} × ${i.products?.name ?? "Pieza"}`).join(", ")}
+                          {c.venta.almacen && ` · ${c.venta.almacen}`}
+                          {` · la vendió ${c.venta.vendedor ?? "alguien"} a ${c.venta.cliente ?? "Mostrador"}, ${cuando(c.created_at)}`}
+                        </p>
+                      )}
                     </div>
                     <div className="shrink-0 text-right">
                       <p className="font-medium tabular-nums">
-                        {formatMXN(c.total_factura_cents || cap)}
+                        {c.venta && !c.total_factura_cents && !cap ? "Sin costo" : formatMXN(c.total_factura_cents || cap)}
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {(c.compra_items ?? []).reduce((s, i) => s + Number(i.qty ?? 0), 0)} piezas
                       </p>
                     </div>
                   </div>
-                </Card>
-              </Link>
+                </Link>
+                {c.venta && c.estado === "recibida" && <AccionesVenta c={c} onCosto={() => setCostoDe(c)} />}
+              </Card>
             );
           })}
         </div>
       )}
+      {costoDe && <PonerCosto compra={costoDe} onClose={() => setCostoDe(null)} />}
     </section>
+  );
+}
+
+const cuando = (iso: string) => new Date(iso).toLocaleString("es-MX", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+function InsigniasVenta({ c }: { c: Compra }) {
+  const v = c.venta!;
+  return (
+    <>
+      <Badge tone="neutral">De una venta</Badge>
+      {c.estado === "recibida" && (
+        <>
+          {v.anulada && <Badge tone="danger">Venta anulada</Badge>}
+          {v.saldo_cents > 0 && <Badge tone="warning">Por pagar</Badge>}
+          {sinCosto(c).length > 0 && <Badge tone="danger">Falta costo</Badge>}
+          {v.contesto ? (
+            <Badge tone="success">Contestó</Badge>
+          ) : v.enviado ? (
+            <Badge tone="success">WhatsApp enviado</Badge>
+          ) : (
+            <Badge tone="danger">Pedido sin enviar</Badge>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+function AccionesVenta({ c, onCosto }: { c: Compra; onCosto: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const v = c.venta!;
+  const falta = sinCosto(c).length > 0;
+  const enviar = !v.enviado && !v.anulada;
+  if (!falta && !enviar && !(v.contesto && v.chat)) return null;
+  return (
+    <div className="flex flex-wrap gap-2 px-4 pb-4">
+      {v.contesto && v.chat && (
+        <Button asChild variant="secondary">
+          <Link href={`/asesor?chat=${encodeURIComponent(v.chat)}`}>Ver respuesta</Link>
+        </Button>
+      )}
+      {enviar && (
+        <Button
+          variant="secondary"
+          loading={pending}
+          onClick={() =>
+            start(async () => {
+              const r = await mandarPedidoDeCompra(c.id);
+              if (r.ok) toast.success("Pedido enviado");
+              else toast.error(r.error);
+              router.refresh();
+            })
+          }
+        >
+          Enviar pedido
+        </Button>
+      )}
+      {falta && (
+        <Button variant="secondary" onClick={onCosto}>
+          Poner costo
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function PonerCosto({ compra, onClose }: { compra: Compra; onClose: () => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [costos, setCostos] = useState<Record<string, string>>({});
+  const items = sinCosto(compra);
+  const listos = items
+    .map((i) => ({ itemId: i.id, pesos: Number((costos[i.id] ?? "").replace(/,/g, "")) }))
+    .filter((x) => x.pesos > 0);
+  return (
+    <Modal open onClose={onClose} title={`Costo · ${compra.proveedores?.nombre ?? "Compra"}`} className="max-w-md">
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!listos.length) return;
+          start(async () => {
+            const r = await ponerCostoCompra(listos);
+            if (!r.ok) return void toast.error(r.error);
+            toast.success("Costo guardado");
+            onClose();
+            router.refresh();
+          });
+        }}
+      >
+        {items.map((i) => (
+          <label key={i.id} className="block space-y-1.5">
+            <span className="text-sm font-medium">
+              {i.qty} × {i.products?.name ?? "Pieza"}
+            </span>
+            <Input
+              inputMode="decimal"
+              placeholder="Costo de cada una, en pesos"
+              value={costos[i.id] ?? ""}
+              onChange={(e) => setCostos((m) => ({ ...m, [i.id]: e.target.value }))}
+              className="h-11 text-base sm:text-sm"
+            />
+          </label>
+        ))}
+        <Button type="submit" className="h-11 w-full" loading={pending} disabled={!listos.length}>
+          Guardar costo
+        </Button>
+      </form>
+    </Modal>
   );
 }

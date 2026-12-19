@@ -9,6 +9,8 @@ import { assertPermiso, permisosDe } from "@/lib/auth/profile";
 import { toCents } from "@/lib/money";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { updateTag } from "next/cache";
+import { MARCA } from "@/lib/marca";
+import { enviarPedidos } from "./pedido";
 
 export type CompraEstado = "borrador" | "recibida" | "cancelada";
 export type Condicion = "contado" | "credito";
@@ -41,6 +43,20 @@ export type Compra = {
   created_at: string;
   proveedores?: { nombre: string } | null;
   compra_items?: CompraItem[];
+  /** What the supplier quotes back ("C-0012"); only purchases born from a sale. */
+  folio_pedido?: string | null;
+  sale_id?: string | null;
+  /** Ruli: how this purchase came out of a sale. */
+  venta?: {
+    almacen: string | null;
+    vendedor: string | null;
+    cliente: string | null;
+    anulada: boolean;
+    saldo_cents: number;
+    enviado: boolean;
+    contesto: boolean;
+    chat: string | null;
+  } | null;
 };
 
 const COLS =
@@ -49,6 +65,7 @@ const COLS =
 
 export async function listarCompras(): Promise<Compra[]> {
   await assertPermiso("abastecer");
+  if (MARCA.id === "ruli") return listarComprasRuli();
   const { data } = await insforgeAdmin.database
     .from("compras")
     .select(`${COLS}, proveedores(nombre), compra_items(qty, line_total_cents)`)
@@ -58,12 +75,83 @@ export async function listarCompras(): Promise<Compra[]> {
   return (data ?? []) as unknown as Compra[];
 }
 
+// Same list, plus where each one came from. Apart because these columns exist
+// only in Ruli's database.
+async function listarComprasRuli(): Promise<Compra[]> {
+  const { data, error } = await insforgeAdmin.database
+    .from("compras")
+    .select(
+      `${COLS}, folio_pedido, sale_id, wa_estado, wa_clave, respondio_at, created_by, proveedores(nombre), ` +
+        "inventories(name), sales(status, customer_name), " +
+        "compra_items(id, product_id, qty, costo_unitario_cents, line_total_cents, products(sku, name))",
+    )
+    .order("fecha_ingreso", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw new Error(error.message ?? "No se pudieron leer las compras");
+  const filas = (data ?? []) as unknown as (Compra & {
+    wa_estado: string | null;
+    wa_clave: string | null;
+    respondio_at: string | null;
+    created_by: string;
+    inventories: { name: string } | null;
+    sales: { status: string; customer_name: string | null } | null;
+  })[];
+  const deVenta = filas.filter((c) => c.sale_id);
+  if (!deVenta.length) return filas;
+  const [{ data: saldos }, { data: perfiles }] = await Promise.all([
+    insforgeAdmin.database.from("compras_saldo").select("compra_id, saldo_cents").in("compra_id", deVenta.map((c) => c.id)),
+    insforgeAdmin.database.from("profiles").select("id, full_name").in("id", [...new Set(deVenta.map((c) => c.created_by))]),
+  ]);
+  const saldo = new Map(((saldos ?? []) as { compra_id: string; saldo_cents: number }[]).map((s) => [s.compra_id, Number(s.saldo_cents)]));
+  const nombre = new Map(((perfiles ?? []) as { id: string; full_name: string | null }[]).map((p) => [p.id, p.full_name]));
+  return filas.map((c) => ({
+    ...c,
+    venta: c.sale_id
+      ? {
+          almacen: c.inventories?.name ?? null,
+          vendedor: nombre.get(c.created_by) ?? null,
+          cliente: c.sales?.customer_name ?? null,
+          anulada: c.sales?.status === "void",
+          saldo_cents: saldo.get(c.id) ?? 0,
+          enviado: c.wa_estado === "enviado",
+          contesto: !!c.respondio_at,
+          chat: c.wa_clave,
+        }
+      : null,
+  }));
+}
+
+/** "Enviar pedido" from Compras: the WhatsApp that didn't go out at the till. */
+export async function mandarPedidoDeCompra(compraId: string): Promise<ActionResult> {
+  return attempt("mandarPedidoDeCompra", async () => {
+    await assertPermiso("abastecer");
+    const [r] = await enviarPedidos({ compraId }, null);
+    if (!r) throw new Error("Esa compra no tiene pedido que enviar");
+    if (!r.enviado) throw new Error(`No se envió. ${r.error ?? ""}`.trim());
+    return null;
+  });
+}
+
+/** "Falta costo": what the almacén's row did not know when the piece was sold. */
+export async function ponerCostoCompra(costos: { itemId: string; pesos: number }[]): Promise<ActionResult> {
+  return attempt("ponerCostoCompra", async () => {
+    await assertPermiso("abastecer");
+    const insforge = await createInsForgeServerClient();
+    for (const c of costos) {
+      const { error } = await insforge.database.rpc("compra_poner_costo", { p_item_id: c.itemId, p_costo_cents: toCents(c.pesos) });
+      if (error) throw new Error(error.message ?? "No se guardó el costo");
+    }
+    return null;
+  });
+}
+
 export async function getCompra(id: string): Promise<Compra | null> {
   await assertPermiso("abastecer");
   const { data } = await insforgeAdmin.database
     .from("compras")
     .select(
-      `${COLS}, proveedores(nombre), ` +
+      `${COLS}, ${MARCA.id === "ruli" ? "folio_pedido, sale_id, " : ""}proveedores(nombre), ` +
         "compra_items(id, product_id, qty, costo_unitario_cents, line_total_cents, pagado_cents, products(sku, name, price_cents))",
     )
     .eq("id", id)
