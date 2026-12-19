@@ -66,8 +66,8 @@ const FORMATS: {
 ];
 
 const MODOS: { value: ModoImport; label: string; ayuda: string }[] = [
-  { value: "alta", label: "Llegó mercancía", ayuda: "Suma las existencias del archivo a lo que hay." },
-  { value: "espejo", label: "El archivo es el inventario", ayuda: "Reemplaza las existencias con las del archivo." },
+  { value: "alta", label: "Llegó mercancía", ayuda: "Suma las existencias del archivo y actualiza los costos y precios que traiga." },
+  { value: "espejo", label: "El archivo es el inventario", ayuda: "Reemplaza las existencias con las del archivo y actualiza los costos y precios que traiga." },
   {
     value: "precios",
     label: "Actualizar costos y precios",
@@ -210,6 +210,15 @@ export function ImportPanel({
       toast.error("Selecciona un inventario destino");
       return;
     }
+    // No stock column reads as 0 on every row, and "espejo" would zero the whole
+    // inventory with it (19-dic-2026: 8,753 parts in Guadalajara).
+    if (!newMode && modo === "espejo" && !rows.some((r) => (r.quantity ?? 0) > 0)) {
+      toast.error(
+        'El archivo no trae existencias: dejaría todo en 0. Para subir solo costos usa "Actualizar costos y precios".',
+        { duration: 10_000 },
+      );
+      return;
+    }
     // "Espejo" overwrites stock, so it can wipe sales the POS already recorded.
     // Show what would be lost and make them confirm it, once, before writing.
     if (!newMode && modo === "espejo" && !preview) {
@@ -263,8 +272,10 @@ export function ImportPanel({
             hechos = Math.min(i + LOTE, total);
             if (total > LOTE) setAvance(Math.min(i + LOTE, total));
           }
+          const conCosto = rows.filter((r) => (r.cost ?? 0) > 0).length;
           toast.success(
             `Importado: ${inserted} nuevos, ${updated} actualizados` +
+              (conCosto ? ` · ${conCosto} con costo` : " · el archivo no trae costos") +
               (bajas ? ` · ${bajas} bajaron de existencia` : "") +
               (sinPrecio ? ` · ${sinPrecio} sin precio` : ""),
           );
@@ -601,7 +612,7 @@ function ReviewStep({
   const resumen = {
     conPrecio: rows.filter((r) => r.price).length,
     sinPrecio: rows.filter((r) => !r.price).length,
-    conStock: rows.filter((r) => r.quantity).length,
+    conCosto: rows.filter((r) => r.cost).length,
     piezas: rows.reduce((a, r) => a + (r.quantity ?? 0), 0),
   };
 
@@ -636,9 +647,10 @@ function ReviewStep({
       </div>
 
       {recortada && (
-        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-5">
           {[
             ["Productos", rows.length.toLocaleString("es-MX")],
+            ["Con costo", resumen.conCosto.toLocaleString("es-MX")],
             ["Con precio", resumen.conPrecio.toLocaleString("es-MX")],
             ["Sin precio", resumen.sinPrecio.toLocaleString("es-MX")],
             ["Piezas", resumen.piezas.toLocaleString("es-MX")],

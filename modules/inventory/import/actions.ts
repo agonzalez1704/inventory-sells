@@ -60,7 +60,7 @@ function attrsToObject(
 }
 
 // What the `quantity` column in a file means. See the commit_import migration.
-//   alta      goods arrived — add to what we have (a delivery, a photo, a PO)
+//   alta      goods arrived — add to what we have and take the file's costs
 //   espejo    the file IS the stock — set ours to match (their ERP owns it)
 //   catalogo  ignore quantity, update only names/prices/costs (we own stock)
 //   precios   existing SKUs: cost and price only; new SKUs: created with the
@@ -94,8 +94,9 @@ function buildPayload(rows: ExtractedRow[]) {
         color: r.color?.trim() || null,
         category: r.category?.trim() || null,
         ...(r.sistema ? { sistema: r.sistema } : {}),
-        cost_cents: r.cost != null && r.cost >= 0 ? toCents(r.cost) : null,
-        price_cents: r.price != null && r.price >= 0 ? toCents(r.price) : null,
+        // 0 is an ERP's blank: null keeps the cost and price we already have.
+        cost_cents: r.cost != null && r.cost > 0 ? toCents(r.cost) : null,
+        price_cents: r.price != null && r.price > 0 ? toCents(r.price) : null,
         quantity: r.quantity != null && r.quantity > 0 ? Math.round(r.quantity) : 0,
         // Omit when empty so the column keeps its NOT NULL '{}' default.
         ...(attributes ? { attributes } : {}),
@@ -165,16 +166,20 @@ export async function previewImport(
   const payload = buildPayload(rows);
 
   const insforge = await createInsForgeServerClient();
-  const { data } = await insforge.database
-    .from("products")
-    .select("sku, name, quantity")
-    .eq("inventory_id", inventoryId);
-  const actual = new Map(
-    ((data ?? []) as { sku: string; name: string; quantity: number }[]).map((p) => [
-      p.sku,
-      p,
-    ]),
-  );
+  // Paged: a select stops at 1000 rows without saying so, and this count is the
+  // only warning before "espejo" overwrites stock.
+  const actual = new Map<string, { sku: string; name: string; quantity: number }>();
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await insforge.database
+      .from("products")
+      .select("sku, name, quantity")
+      .eq("inventory_id", inventoryId)
+      .order("id")
+      .range(desde, desde + 999);
+    if (error) throw new Error(error.message ?? "No se pudo revisar el inventario");
+    for (const p of (data ?? []) as { sku: string; name: string; quantity: number }[]) actual.set(p.sku, p);
+    if ((data ?? []).length < 1000) break;
+  }
 
   const out: Preview = {
     nuevos: 0,

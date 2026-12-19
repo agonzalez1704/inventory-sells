@@ -40,7 +40,7 @@ const ALIASES: Record<Field, string[]> = {
   category: ["linea", "categoria", "familia"],
   // Matched to the catalog's systems on the server; unknown values are ignored.
   sistema: ["sistema"],
-  cost: ["costo", "cost", "ultimo costo", "costo ultimo"],
+  cost: ["costo", "cost", "ultimo costo", "costo ultimo", "costo unitario", "precio costo", "costo con iva"],
   price: ["precio", "price", "pvp", "venta", "precio 4"],
   quantity: [
     "pz", "pza", "pzas", "pieza", "piezas", "cantidad",
