@@ -8,6 +8,7 @@ import { HeaderPublico } from "@/components/app-shell";
 import { rutaDeInicio } from "@/modules/dashboards/inicio";
 import { getPermisos } from "@/lib/auth/profile";
 import { MARCA } from "@/lib/marca";
+import { urlCanonica } from "@/lib/url";
 import { LandingRuli } from "@/modules/landing/LandingRuli";
 import type { Metadata } from "next";
 
@@ -18,7 +19,8 @@ export const metadata: Metadata =
     ? {
         title: `${MARCA.tienda.nombre} — ${MARCA.tienda.tagline}`,
         description: MARCA.tienda.descripcion,
-        openGraph: { images: ["/landing/ruli-carro.webp"] },
+        alternates: { canonical: "/" },
+        openGraph: { siteName: MARCA.tienda.nombre, locale: "es_MX", images: ["/landing/ruli-carro.webp"] },
       }
     : {};
 
@@ -67,6 +69,18 @@ export default function Home() {
         <Suspense fallback={null}>
           <RedirigirSiEntrado />
         </Suspense>
+        {/* The name Google prints above the result, instead of the bare domain. */}
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify({
+              "@context": "https://schema.org",
+              "@type": "WebSite",
+              name: MARCA.tienda.nombre,
+              url: `${urlCanonica()}/`,
+            }),
+          }}
+        />
         <LandingRuli />
       </>
     );

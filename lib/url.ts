@@ -13,3 +13,13 @@ export function urlBase(): string {
     process.env.VERCEL_PROJECT_PRODUCTION_URL ?? process.env.VERCEL_URL;
   return vercel ? `https://${vercel}` : "http://localhost:3000";
 }
+
+/**
+ * The host that answers without redirecting, for what search engines read.
+ * NEXT_PUBLIC_APP_URL may name the bare domain, which 308s to www, and a
+ * sitemap full of redirects is one Google distrusts.
+ */
+export function urlCanonica(): string {
+  const prod = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return prod ? `https://${prod}` : urlBase();
+}

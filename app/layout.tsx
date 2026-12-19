@@ -18,7 +18,14 @@ export const metadata: Metadata = {
   description: MARCA.descripcion,
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: MARCA.corto, statusBarStyle: "default" },
-  icons: { icon: MARCA.icono, apple: `/icono-${MARCA.id}-180.png` },
+  icons: {
+    // The PNG is for Google, which wants a multiple of 48px in results.
+    icon: [
+      { url: MARCA.icono, type: "image/svg+xml" },
+      { url: `/icono-${MARCA.id}-192.png`, sizes: "192x192", type: "image/png" },
+    ],
+    apple: `/icono-${MARCA.id}-180.png`,
+  },
 };
 
 export const viewport: Viewport = {

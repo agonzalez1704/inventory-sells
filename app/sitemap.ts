@@ -1,7 +1,8 @@
 import type { MetadataRoute } from "next";
 import { unstable_cache } from "next/cache";
 import { insforgeAdmin } from "@/lib/insforge/admin";
-import { urlBase } from "@/lib/url";
+import { MARCA } from "@/lib/marca";
+import { urlCanonica } from "@/lib/url";
 
 // Products are listed here so crawlers can reach them by their own path rather
 // than by walking /tienda's filter combinations, which robots.ts blocks. That
@@ -15,9 +16,10 @@ import { urlBase } from "@/lib/url";
 // able to deploy. The cache means the read still happens once a day, not once
 const UN_DIA = 86400;
 
-// The protocol's ceiling is 50,000 URLs per file. Ruli is at 21k and this stays
-// one file until that changes; going over silently would drop the tail.
-const TOPE = 50_000;
+// The protocol's ceiling is 50,000 URLs per file. Ruli has 20k parts priced and
+// in stock and this stays one file until that changes.
+const TOPE = 49_000;
+const PAGINA = 1000; // the database hands over 1000 rows at most, silently
 
 // The InsForge client marks its requests no-store, so plain fetch caching does
 // not apply and every crawler fetch would re-read every product id — exactly
@@ -25,35 +27,44 @@ const TOPE = 50_000;
 // regardless of what the underlying request asked for.
 const listar = unstable_cache(
   async () => {
-    // Only what a customer can act on: an inactive product 404s, and listing a
-    // URL that 404s is how a sitemap loses a crawler's trust.
-    const { data, error } = await insforgeAdmin.database
-      .from("products")
-      .select("id, updated_at, inventories(solo_consulta)")
-      .eq("is_active", true)
-      .limit(TOPE - 1);
-    // Loud on purpose. Swallowing this publishes a sitemap saying the shop has
-    // one page, which is worse than not publishing one — and it looks fine.
-    if (error) throw new Error(`sitemap: ${error.message ?? "no pude leer el catálogo"}`);
-    // A supplier's solo-consulta row (Grob) has no page.
-    return ((data ?? []) as unknown as { id: string; updated_at: string | null; inventories: { solo_consulta: boolean | null } | null }[])
-      .filter((p) => !p.inventories?.solo_consulta);
+    // Only what a customer can buy today: active, priced and in stock. One page
+    // per SKU, the oldest row, since each warehouse has its own copy of a part.
+    // Only ids are kept: the cache refuses entries over 2 MB.
+    const porSku = new Map<string, string>();
+    for (let desde = 0; porSku.size < TOPE; desde += PAGINA) {
+      const { data, error } = await insforgeAdmin.database
+        .from("products")
+        .select("id, sku, inventories(solo_consulta)")
+        .eq("is_active", true)
+        .gt("price_cents", 0)
+        .gt("quantity", 0)
+        .order("created_at")
+        .order("id")
+        .range(desde, desde + PAGINA - 1);
+      // Loud on purpose. Swallowing this publishes a sitemap saying the shop has
+      // one page, which is worse than not publishing one — and it looks fine.
+      if (error) throw new Error(`sitemap: ${error.message ?? "no pude leer el catálogo"}`);
+      const filas = (data ?? []) as unknown as { id: string; sku: string; inventories: { solo_consulta: boolean | null } | null }[];
+      for (const p of filas)
+        // A supplier's solo-consulta row (Grob) has no page.
+        if (!p.inventories?.solo_consulta && !porSku.has(p.sku)) porSku.set(p.sku, p.id);
+      if (filas.length < PAGINA) break;
+    }
+    return [...porSku.values()];
   },
-  ["sitemap-productos"],
+  ["sitemap-productos-2"],
   { revalidate: UN_DIA },
 );
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const base = urlBase();
+  const base = urlCanonica();
   const productos = await listar();
 
   return [
-    { url: `${base}/tienda`, changeFrequency: "daily", priority: 1 },
-    ...productos.map((p) => ({
-      url: `${base}/tienda/${p.id}`,
-      lastModified: p.updated_at ? new Date(p.updated_at) : undefined,
-      changeFrequency: "weekly" as const,
-      priority: 0.6,
-    })),
+    ...(MARCA.id === "ruli" ? [{ url: `${base}/` }] : []),
+    { url: `${base}/tienda` },
+    // Bare on purpose: Google ignores priority and changefreq, and 20k entries
+    // must stay under Vercel's 4.5 MB response limit.
+    ...productos.map((id) => ({ url: `${base}/tienda/${id}` })),
   ];
 }
