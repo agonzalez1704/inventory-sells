@@ -82,8 +82,9 @@ export function normalizarTienda(raw: unknown): TiendaInfo {
   const dias = Number(o.garantiaDias);
   return {
     entregaDias: texto(o.entregaDias),
-    // A warranty of "0 days" is a real answer; only a missing one is null.
-    garantiaDias: Number.isFinite(dias) && dias >= 0 ? Math.round(dias) : null,
+    // Left blank arrives as null or 0 (Number(null) is 0), and neither is a
+    // promise to print: "0 días de garantía" reads as a threat.
+    garantiaDias: Number.isFinite(dias) && dias > 0 ? Math.round(dias) : null,
     garantiaCondicion: texto(o.garantiaCondicion),
     ticketTerminos: texto(o.ticketTerminos),
     ticketEncabezado: texto(o.ticketEncabezado),
@@ -126,9 +127,11 @@ export function mapsUrlDireccion(direccion: string): string {
  */
 export function puntosRecoger(t: TiendaInfo): PuntoRecoger[] {
   if (t.sucursales.length > 0) return t.sucursales;
-  return t.direccion
-    ? [{ nombre: null, direccion: t.direccion, horario: t.horario }]
-    : [];
+  if (!t.direccion) return [];
+  // "Juárez 1803" alone sends the maps link to any city: add the shop's.
+  const direccion =
+    t.ciudad && !t.direccion.toLowerCase().includes(t.ciudad.toLowerCase()) ? `${t.direccion}, ${t.ciudad}` : t.direccion;
+  return [{ nombre: null, direccion, horario: t.horario }];
 }
 
 /**

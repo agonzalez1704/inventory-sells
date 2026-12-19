@@ -6,6 +6,7 @@ import { foto } from "@/lib/foto";
 import { formatPrecio } from "@/lib/money";
 import { puntosRecoger } from "@/lib/tienda-info";
 import { useCart } from "./CartProvider";
+import { comoLlega } from "./donde";
 import { StepperPieza } from "./StepperPieza";
 import { useTiendaInfo } from "./TiendaInfoProvider";
 
@@ -18,9 +19,11 @@ const unaDe = (xs: string[]) =>
  * screens only (xl); below that the header cart button does the job.
  */
 export function RielPedido() {
-  const { items, count, subtotal, ready, setQty } = useCart();
+  const { items, count, subtotal, ready, setQty, entrega } = useCart();
   const tienda = useTiendaInfo();
   const sucursales = puntosRecoger(tienda).map((p) => p.nombre ?? "tienda");
+
+  const tipo = sucursales.length ? entrega.tipo : "envio";
 
   return (
     <div className="space-y-3">
@@ -53,7 +56,7 @@ export function RielPedido() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground">{i.nombre}</span>
-                    {i.almacen && <span className="block text-xs text-muted-foreground">{i.almacen}</span>}
+                    {i.almacen && <span className="block text-xs text-muted-foreground">{comoLlega(i.almacen, tipo)}</span>}
                     <span className="mt-1.5 block">
                       <StepperPieza compacto qty={i.qty} max={i.max} nombre={i.nombre} onChange={(q) => setQty(i.id, q)} />
                     </span>

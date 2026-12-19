@@ -11,6 +11,8 @@ import { VOUCHER_HORAS_UI } from "@/modules/tienda/pago-const";
 import { PasePickup } from "@/modules/tienda/PasePickup";
 import { ApartadoBanner } from "@/modules/tienda/ApartadoBanner";
 import { MARCA } from "@/lib/marca";
+import { idMostrador } from "@/modules/tienda/lecturas";
+import { entregaDe, hayQueTraer } from "@/modules/tienda/donde";
 
 export const metadata: Metadata = { title: `Tu pedido — ${MARCA.tienda.nombre}`, robots: { index: false } };
 
@@ -33,6 +35,8 @@ type Orden = {
   /** Hold: when the reserved pieces go back on sale. */
   apartada_hasta: string | null;
   sucursal: string | null;
+  /** Staff marked the pickup ready at the counter. */
+  listo_at: string | null;
   created_at: string;
 };
 
@@ -59,18 +63,30 @@ export default async function OrdenPage({
   const { data } = await insforgeAdmin.database
     .from("ordenes_web")
     .select(
-      "id, folio, nombre, status, metodo, conekta_order_id, subtotal_cents, envio_cents, total_cents, envio_desc, tipo_entrega, direccion, municipio, estado, cp, apartada_hasta, sucursal, created_at",
+      "id, folio, nombre, status, metodo, conekta_order_id, subtotal_cents, envio_cents, total_cents, envio_desc, tipo_entrega, direccion, municipio, estado, cp, apartada_hasta, sucursal, listo_at, created_at",
     )
     .eq("id", id)
     .maybeSingle();
   const o = data as Orden | null;
   if (!o) notFound();
 
-  const { data: itemsData } = await insforgeAdmin.database
-    .from("orden_web_items")
-    .select("nombre, qty, unit_price_cents")
-    .eq("orden_id", id);
-  const items = (itemsData ?? []) as { nombre: string; qty: number; unit_price_cents: number }[];
+  const [{ data: itemsData }, mostrador] = await Promise.all([
+    insforgeAdmin.database
+      .from("orden_web_items")
+      .select("nombre, qty, unit_price_cents, products(inventory_id)")
+      .eq("orden_id", id),
+    idMostrador(),
+  ]);
+  const items = (itemsData ?? []) as unknown as {
+    nombre: string;
+    qty: number;
+    unit_price_cents: number;
+    products: { inventory_id: string } | null;
+  }[];
+  // Ruli: a pickup with parts still on their way is not "ready" until staff says so.
+  const almacenes = items.map((i) => ({ almacen: entregaDe(i.products?.inventory_id, mostrador) }));
+  const traer = !o.listo_at && hayQueTraer(almacenes);
+  const algoHoy = almacenes.some((a) => !hayQueTraer([a]));
 
   // Voucher details live at Conekta, not in our DB — fetch them for display.
   let referencia: string | null = null;
@@ -140,7 +156,12 @@ export default async function OrdenPage({
           {pagada && aCredito ? (
             <>Listo, firmaste tu pedido y quedó cargado a tu cuenta. {recoger ? "Te avisamos por WhatsApp cuando esté listo para recoger." : "Lo preparamos y te avisamos por WhatsApp cuando salga."}</>
           ) : pagada ? (
-            recoger ? (
+            recoger && traer ? (
+              <>
+                Gracias, {o.nombre.split(" ")[0]}. {algoHoy ? "Lo que hay en mostrador puedes recogerlo hoy; lo demás viene" : "Tu pedido viene"} en
+                camino a la sucursal y te avisamos por WhatsApp cuando llegue. Al recoger das el folio <strong>{o.folio}</strong>.
+              </>
+            ) : recoger ? (
               <>Gracias, {o.nombre.split(" ")[0]}. Tu pedido está listo para recoger. Ven tú o manda tu Uber/mensajero — solo dan el folio <strong>{o.folio}</strong> al llegar.</>
             ) : (
               <>Gracias, {o.nombre.split(" ")[0]}. Preparamos tu envío y te contactamos por WhatsApp con tu guía.{tienda.entregaDias ? ` Entrega en ${tienda.entregaDias} hábiles.` : ""}</>
@@ -155,6 +176,8 @@ export default async function OrdenPage({
               {o.sucursal ? ` en ${o.sucursal}` : ""}. Muestra el folio{" "}
               <strong>{o.folio}</strong> en el mostrador — ahí pagas y te las entregamos.
             </>
+          ) : recoger && traer ? (
+            <>Apartamos tus piezas. En cuanto confirmemos tu pago las traemos a la sucursal y te avisamos por WhatsApp cuando lleguen.</>
           ) : recoger ? (
             <>Apartamos tus piezas. En cuanto confirmemos tu pago queda listo para recoger — recibirás aviso por WhatsApp.</>
           ) : (
@@ -259,7 +282,7 @@ export default async function OrdenPage({
         </dl>
 
         {recoger ? (
-          <PasePickup folio={o.folio} pagada={pagada} apartado={apartado && !cancelada} />
+          <PasePickup folio={o.folio} pagada={pagada} apartado={apartado && !cancelada} traer={traer} />
         ) : (
           <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
             Enviamos a: {o.direccion}, {o.municipio}, {o.estado}, CP {o.cp}

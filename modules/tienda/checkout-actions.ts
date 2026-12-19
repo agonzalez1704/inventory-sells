@@ -4,6 +4,8 @@ import { insforgeAdmin } from "@/lib/insforge/admin";
 import { cotizarEnvio, paqueteParaPiezas, type Tarifa } from "@/lib/skydropx";
 import { buscarCP, type LugarCP } from "@/lib/cp-mexico";
 import { attempt, type ActionResult } from "@/lib/errors";
+import { idMostrador } from "./lecturas";
+import { MOTIVO_TRAER, entregaDe, hayQueTraer } from "./donde";
 
 // Public checkout. Everything the browser sends is untrusted: prices and
 // availability are re-read from the catalog here, and again (under a row lock)
@@ -21,6 +23,9 @@ export type LineaValidada = {
   entrega_dias: number;
   /** The supplier ships this line straight to the customer. */
   es_dropship: boolean;
+  /** Ruli: picked up at the counter or brought from another warehouse
+   *  (donde.ts). Null in the other shops. */
+  almacen: string | null;
 };
 
 export type Resumen = {
@@ -43,6 +48,7 @@ type Row = {
   quantity: number;
   image_url: string | null;
   is_active: boolean;
+  inventory_id: string;
   inventories: { entrega_dias_habiles: number | null; es_dropship: boolean | null; solo_consulta: boolean | null } | null;
 };
 
@@ -54,10 +60,13 @@ export async function validarCarrito(
     const ids = [...new Set(lineas.map((l) => l.id))].filter(Boolean);
     if (ids.length === 0) throw new Error("Tu carrito está vacío");
 
-    const { data } = await insforgeAdmin.database
-      .from("products")
-      .select("id, name, price_cents, quantity, image_url, is_active, inventories(entrega_dias_habiles, es_dropship, solo_consulta)")
-      .in("id", ids);
+    const [{ data }, mostrador] = await Promise.all([
+      insforgeAdmin.database
+        .from("products")
+        .select("id, name, price_cents, quantity, image_url, is_active, inventory_id, inventories(entrega_dias_habiles, es_dropship, solo_consulta)")
+        .in("id", ids),
+      idMostrador(),
+    ]);
     const rows = (data ?? []) as unknown as Row[];
     const byId = new Map(rows.map((r) => [r.id, r]));
 
@@ -82,6 +91,7 @@ export async function validarCarrito(
         qty: dropship ? qty : Math.min(qty, p.quantity),
         entrega_dias: p.inventories?.entrega_dias_habiles ?? 0,
         es_dropship: dropship,
+        almacen: entregaDe(p.inventory_id, mostrador),
       });
     }
     if (out.length === 0)
@@ -164,6 +174,7 @@ export async function previewApartado(
         horas: null,
         motivo: "Hay piezas que pedimos al proveedor: esas se pagan en línea para poder pedirlas.",
       };
+    if (hayQueTraer(val.data.lineas)) return { horas: null, motivo: MOTIVO_TRAER };
     const { data, error } = await insforgeAdmin.database.rpc("horas_apartado", {
       p_items: val.data.lineas.map((l) => ({ product_id: l.id, qty: l.qty })),
     });

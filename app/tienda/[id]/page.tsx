@@ -7,6 +7,7 @@ import { inventariosSoloConsulta } from "@/modules/inventory/solo-consulta";
 import type { ModeloTienda, VarianteModelo } from "@/lib/calidades";
 import { lineaDeSku } from "@/lib/linea";
 import { nombrarAlmacenes } from "@/modules/tienda/lecturas";
+import { sucursalPrimero } from "@/modules/tienda/donde";
 import { ProductoDetalle, type RelacionadoProducto } from "@/modules/tienda/ProductoDetalle";
 
 // Without this every product page carries the root title, which is indexed but
@@ -160,9 +161,11 @@ export default async function ProductoPage({
   if (!modelo) notFound();
 
   // Ruli groups by part number, so the same part in Mostrador and in CEDIS is
-  // two options that look identical. Name the inventory when they differ.
-  // Same query caps each option at its shelf for the cart.
-  {
+  // two options that look identical: say how each one reaches the customer.
+  // Other shops name the inventory when they differ. Both cap each option at
+  // its shelf for the cart.
+  if (MARCA.id === "ruli") await nombrarAlmacenes([modelo]);
+  else {
     const { data: invs } = await insforgeAdmin.database
       .from("products")
       .select("id, quantity, inventories(name)")
@@ -204,7 +207,7 @@ export default async function ProductoPage({
     convFilas
       .filter((c) => c.sku && visible(c) && !propios.has(c.id) && !vistos.has(c.sku) && vistos.add(c.sku))
       .map((c) => ({ ...aRelacionado(c), sku: c.sku as string, linea: lineaDeSku(c.sku as string) }));
-  // Ruli: each conversión is bought right here, one button per almacén like
+  // Ruli: each conversión is bought right here, one button per way of getting it like
   // the listing's cards, instead of a trip to its page and back.
   if (MARCA.id === "ruli" && conversiones.length) {
     const convIds = convFilas.filter((c) => c.sku && c.sku !== row.sku).map((c) => c.id);
@@ -222,7 +225,7 @@ export default async function ProductoPage({
       const m = [...porId.entries()].find(([vid]) => ids.get(vid) === c.sku)?.[1];
       c.opciones = (m?.variantes ?? [])
         .filter((v) => v.disponible && v.precio_cents > 0)
-        .sort((a, b) => (a.entrega_dias ?? 0) - (b.entrega_dias ?? 0))
+        .sort(sucursalPrimero)
         .map((v) => ({ ...v, sku: null }));
     }
     // The page's props are readable in its source: no part numbers there either.

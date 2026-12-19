@@ -29,6 +29,7 @@ import { esConekta, type MetodoPago } from "./pago-const";
 import { apartarEnSucursal, crearOrdenYPagar, crearOrdenTransferencia } from "./pago-actions";
 import { validarCarrito, cotizarParaCP, lugarDeCP, type Resumen, type OpcionEnvio } from "./checkout-actions";
 import { MAX_POR_PRODUCTO } from "./AddToCart";
+import { A_DOMICILIO, comoLlega, hayQueTraer } from "./donde";
 import { MARCA } from "@/lib/marca";
 import { pagarACredito } from "./pago-actions";
 import { miCuenta, preciosCliente, type Cuenta } from "./cuenta-actions";
@@ -68,7 +69,9 @@ export function CheckoutView() {
   const [error, setError] = useState<string | null>(null);
 
   const { horas, motivo } = usePreviewApartado(items, ready && items.length > 0);
-  const e = entregaEfectiva(entrega, puntos, !motivo);
+  // Catalog truth once it loads, the cart's own label until then.
+  const traer = hayQueTraer(resumen?.lineas.filter((l) => items.some((i) => i.id === l.id)) ?? items);
+  const e = entregaEfectiva(entrega, puntos, !motivo && !traer);
   const recoger = e.tipo === "recoger";
   const apartar = recoger && e.quien === "yo";
   const etiqueta = horas != null ? etiquetaApartado(horas) : null;
@@ -369,7 +372,9 @@ export function CheckoutView() {
 
   const entregaResumen = apartar
     ? `Recoges${e.sucursal ? ` en ${e.sucursal}` : ""}`
-    : recoger
+    : recoger && traer
+      ? "Recoges en sucursal"
+      : recoger
       ? `Tu Uber recoge${e.sucursal ? ` en ${e.sucursal}` : ""}`
       : "Envío a domicilio";
 
@@ -449,6 +454,8 @@ export function CheckoutView() {
                         <p className="text-[13px] text-muted-foreground">Directo del proveedor · ~{dias(l.entrega_dias)}</p>
                       ) : l.entrega_dias > 0 ? (
                         <p className="text-[13px] text-amber-700">Sale de otra ciudad · +{dias(l.entrega_dias)}</p>
+                      ) : l.almacen ? (
+                        <p className="text-[13px] text-muted-foreground">{comoLlega(l.almacen, e.tipo)}</p>
                       ) : null}
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-3 sm:mt-0">
@@ -475,9 +482,10 @@ export function CheckoutView() {
               puntos={puntos}
               horas={horas}
               motivoNoApartar={motivo}
+              traer={traer}
               entregaDias={tienda.entregaDias}
             />
-            {recoger && (
+            {recoger && !traer && (
               <p className="mt-3 text-pretty text-[13px] leading-relaxed text-muted-foreground">
                 {apartar
                   ? `Te apartamos las piezas ${etiqueta ? etiqueta.plazo : "unas horas"} y pagas en sucursal al recoger. Si no llegas a tiempo, se liberan para otros clientes.`
@@ -493,6 +501,23 @@ export function CheckoutView() {
               </p>
             )}
           </Seccion>
+
+          {recoger && traer && (
+            <Seccion titulo="¿Cuándo paso por él?">
+              <div className="space-y-2.5 text-sm leading-relaxed text-muted-foreground">
+                {lineas.some((l) => l.almacen !== A_DOMICILIO) && (
+                  <p>
+                    <span className="font-semibold text-foreground">Hoy:</span>{" "}
+                    {lineas.filter((l) => l.almacen !== A_DOMICILIO).map((l) => l.nombre).join(", ")}.
+                  </p>
+                )}
+                <p>
+                  <span className="font-semibold text-foreground">Cuando llegue a sucursal:</span>{" "}
+                  {lineas.filter((l) => l.almacen === A_DOMICILIO).map((l) => l.nombre).join(", ")}. Te avisamos por WhatsApp.
+                </p>
+              </div>
+            </Seccion>
+          )}
 
           <Seccion titulo="Tus datos">
             <div className="grid gap-3 sm:grid-cols-2">

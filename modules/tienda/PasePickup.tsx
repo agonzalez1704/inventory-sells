@@ -15,11 +15,14 @@ export function PasePickup({
   folio,
   pagada,
   apartado = false,
+  traer = false,
 }: {
   folio: string;
   pagada: boolean;
   /** Held for pickup: it is not "awaiting payment", it is paid at the counter. */
   apartado?: boolean;
+  /** Paid, but some part is still on its way to the branch. */
+  traer?: boolean;
 }) {
   const [copiado, setCopiado] = useState(false);
 
@@ -67,7 +70,9 @@ export function PasePickup({
           }
         >
           {pagada
-            ? "Pagado · listo para recoger"
+            ? traer
+              ? "Pagado · te avisamos cuando llegue"
+              : "Pagado · listo para recoger"
             : apartado
               ? "Apartado · pagas al recoger"
               : "Pendiente de pago"}

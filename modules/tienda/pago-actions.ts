@@ -8,6 +8,7 @@ import { insforgeAdmin } from "@/lib/insforge/admin";
 import { createConektaOrder, type ConektaMethod } from "@/lib/conekta";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { validarCarrito, type CartLinea } from "./checkout-actions";
+import { MOTIVO_TRAER, hayQueTraer } from "./donde";
 import { SIN_DETALLE, clienteDeSesion, preciosDe, type ClienteCuenta } from "./cuenta";
 
 export type DatosCliente = {
@@ -95,7 +96,9 @@ async function crearOrden(
   if (!Number.isInteger(envioCents) || envioCents < 0) throw new Error("Envío inválido");
   const envioDesc =
     tipoEntrega === "recoger"
-      ? "Recoger en tienda"
+      ? hayQueTraer(lista)
+        ? "Recoger en sucursal · hay piezas por traer"
+        : "Recoger en tienda"
       : soloDropship
         ? "Directo del proveedor"
         : `${envio!.proveedor} · ${envio!.servicio}${envio!.dias ? ` · ${envio!.dias} día(s)` : ""}`;
@@ -318,6 +321,7 @@ export async function apartarEnSucursal(
       throw new Error(
         "Hay piezas que pedimos al proveedor. Esas se pagan en línea para poder pedirlas.",
       );
+    if (hayQueTraer(items)) throw new Error(MOTIVO_TRAER);
 
     const { data, error } = await insforgeAdmin.database.rpc("apartar_orden_web", {
       p_items: items.map((l) => ({ product_id: l.id, qty: l.qty })),

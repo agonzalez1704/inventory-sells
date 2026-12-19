@@ -3,6 +3,8 @@ import { topeCarrito } from "@/lib/calidades";
 import { cacheLife, cacheTag } from "next/cache";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import type { ModeloTienda } from "@/lib/calidades";
+import { MARCA } from "@/lib/marca";
+import { entregaDe, unaPorEntrega } from "./donde";
 
 /**
  * The storefront's hot reads, cached (nextjs-app-like.md step 2).
@@ -54,33 +56,46 @@ export async function modelosTienda(
   return (data ?? []) as (ModeloTienda & { total: number })[];
 }
 
-/** Inventories the store sells from (not a supplier's solo-consulta). */
+/** Inventories the store sells from (not a supplier's solo-consulta), oldest first. */
 async function almacenesDeVenta(): Promise<[string, string][]> {
   "use cache";
   cacheLife("hours");
   cacheTag("tienda");
-  const { data, error } = await insforgeAdmin.database.from("inventories").select("id, name").eq("solo_consulta", false);
+  const { data, error } = await insforgeAdmin.database.from("inventories").select("id, name").eq("solo_consulta", false).order("created_at");
   if (error) throw new Error(`inventories: ${error.message}`);
   return ((data ?? []) as { id: string; name: string }[]).map((i) => [i.id, i.name]);
+}
+
+/** Ruli's counter: the oldest inventory. Null in the other shops. */
+export async function idMostrador(): Promise<string | null> {
+  return MARCA.id === "ruli" ? ((await almacenesDeVenta())[0]?.[0] ?? null) : null;
 }
 
 /**
  * Finish the rows on screen: how many the cart may take of each (its shelf,
  * capped), and which inventory it comes from (Mostrador, CEDIS) — named only
  * when the shop sells from more than one, otherwise it's the same word on every
- * card. Takes the rows on screen, not the catalog: one small query.
+ * card. Ruli says how the customer gets it instead of the name (donde.ts).
+ * Takes the rows on screen, not the catalog: one small query.
  */
 export async function nombrarAlmacenes(modelos: ModeloTienda[]): Promise<void> {
   const ids = modelos.flatMap((m) => m.variantes.map((v) => v.id));
   if (!ids.length) return;
-  const [almacenes, filas] = await Promise.all([almacenesDeVenta().then((a) => new Map(a)), inventarioDe(ids)]);
+  const [almacenes, filas, mostrador] = await Promise.all([
+    almacenesDeVenta().then((a) => new Map(a)),
+    inventarioDe(ids),
+    idMostrador(),
+  ]);
   const de = new Map(filas.map((f) => [f[0], f]));
-  for (const m of modelos)
+  for (const m of modelos) {
     for (const v of m.variantes) {
       const [, inv, existencia] = de.get(v.id) ?? [v.id, "", 0];
       v.tope = topeCarrito(existencia);
-      if (almacenes.size > 1) v.almacen = almacenes.get(inv) ?? null;
+      if (mostrador) v.almacen = entregaDe(inv, mostrador);
+      else if (almacenes.size > 1) v.almacen = almacenes.get(inv) ?? null;
     }
+    if (mostrador) m.variantes = unaPorEntrega(m.variantes);
+  }
 }
 
 // Cached like the listing it decorates: same rows, same TTL, and no uncached

@@ -10,6 +10,7 @@ import { useIsMobile } from "@/components/use-is-mobile";
 import { useCart } from "./CartProvider";
 import { useTiendaInfo } from "./TiendaInfoProvider";
 import { EntregaSelector, entregaEfectiva } from "./EntregaSelector";
+import { comoLlega, hayQueTraer } from "./donde";
 import { StepperPieza } from "./StepperPieza";
 import { etiquetaApartado } from "./apartado";
 import { usePreviewApartado } from "./usePreviewApartado";
@@ -54,7 +55,8 @@ function CartBody() {
   const tienda = useTiendaInfo();
   const puntos = puntosRecoger(tienda);
   const { horas, motivo } = usePreviewApartado(items, open && items.length > 0);
-  const e = entregaEfectiva(entrega, puntos, !motivo);
+  const traer = hayQueTraer(items);
+  const e = entregaEfectiva(entrega, puntos, !motivo && !traer);
   const apartar = e.tipo === "recoger" && e.quien === "yo";
   const etiqueta = horas != null ? etiquetaApartado(horas) : null;
 
@@ -101,7 +103,7 @@ function CartBody() {
                     <div className="flex justify-between gap-2">
                       <div className="min-w-0">
                         <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-foreground">{i.nombre}</p>
-                        {i.almacen && <p className="mt-0.5 text-[13px] text-muted-foreground">{i.almacen}</p>}
+                        {i.almacen && <p className="mt-0.5 text-[13px] text-muted-foreground">{comoLlega(i.almacen, e.tipo)}</p>}
                       </div>
                       <span className="shrink-0 text-[15px] font-semibold tabular-nums text-foreground">
                         {formatPrecio(i.precio_cents * i.qty)}
@@ -123,6 +125,7 @@ function CartBody() {
                 puntos={puntos}
                 horas={horas}
                 motivoNoApartar={motivo}
+                traer={traer}
                 entregaDias={tienda.entregaDias}
               />
             </div>
@@ -145,7 +148,9 @@ function CartBody() {
                 ? (etiqueta?.nota ?? "Pagas al recoger")
                 : e.tipo === "envio"
                   ? "El envío se calcula con tu código postal"
-                  : "Quien recoge solo da el folio: el pedido va pagado"}
+                  : traer
+                    ? "Te avisamos por WhatsApp cuando llegue a sucursal"
+                    : "Quien recoge solo da el folio: el pedido va pagado"}
             </p>
           </div>
         </>

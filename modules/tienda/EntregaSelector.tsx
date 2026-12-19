@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 import type { PuntoRecoger } from "@/lib/tienda-info";
 import type { Entrega } from "./CartProvider";
 import { etiquetaApartado } from "./apartado";
+import { MOTIVO_TRAER } from "./donde";
+import { MARCA } from "@/lib/marca";
 
 // "Centro o Panorama" — the customer picks one.
 const unaDe = (xs: string[]) =>
@@ -43,6 +45,7 @@ export function EntregaSelector({
   puntos,
   horas,
   motivoNoApartar,
+  traer = false,
   entregaDias,
 }: {
   entrega: Entrega;
@@ -52,18 +55,20 @@ export function EntregaSelector({
   horas: number | null;
   /** Set when this cart cannot be held (and why). */
   motivoNoApartar: string | null;
+  /** Ruli: some part has to travel to the counter first, so a pickup is paid
+   *  now and there is no hold to choose. */
+  traer?: boolean;
   /** The shop's shipping promise, e.g. "1 a 2 días". */
   entregaDias: string | null;
 }) {
-  const e = entregaEfectiva(entrega, puntos, !motivoNoApartar);
+  const e = entregaEfectiva(entrega, puntos, !motivoNoApartar && !traer);
   const recoger = e.tipo === "recoger";
   const nombres = puntos.map(nombreDe);
   const set = (p: Partial<Entrega>) => onChange({ ...e, ...p });
 
-  return (
-    <div role="radiogroup" aria-label="¿Cómo lo recibes?" className="flex flex-col gap-2">
-      {puntos.length > 0 && (
+  const opcionRecoger = puntos.length > 0 && (
         <div
+          key="recoger"
           className={cn(
             "rounded-xl px-3 py-2.5 transition-colors",
             recoger ? "bg-tienda-50/70 ring-2 ring-tienda-600" : "bg-background ring-1 ring-border",
@@ -79,7 +84,7 @@ export function EntregaSelector({
             <Radio on={recoger} />
             <span className="min-w-0 flex-1">
               <span className="block text-[15px] font-semibold text-foreground">Recoger en sucursal</span>
-              <span className="block truncate text-[13px] text-muted-foreground">{unaDe(nombres)}</span>
+              <span className="line-clamp-2 text-[13px] text-muted-foreground">{unaDe(nombres)}</span>
             </span>
             <span className="shrink-0 text-sm font-semibold text-green-700">Gratis</span>
           </button>
@@ -107,6 +112,10 @@ export function EntregaSelector({
                 </div>
               )}
 
+              {traer ? (
+                <p className="text-[13px] leading-relaxed text-muted-foreground">{MOTIVO_TRAER}</p>
+              ) : (
+              <>
               {/* Who collects: own row, short label + detail on a second line
                   (the long single-line labels broke on phones). */}
               <div className="grid grid-cols-2 gap-[3px] rounded-xl bg-tienda-100/80 p-[3px] dark:bg-tienda-900/40">
@@ -133,12 +142,16 @@ export function EntregaSelector({
               {motivoNoApartar && (
                 <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-300">{motivoNoApartar}</p>
               )}
+              </>
+              )}
             </div>
           )}
         </div>
-      )}
+  );
 
+  const opcionEnvio = (
       <button
+        key="envio"
         type="button"
         role="radio"
         aria-checked={!recoger}
@@ -150,12 +163,17 @@ export function EntregaSelector({
       >
         <Radio on={!recoger} />
         <span className="min-w-0 flex-1">
-          <span className="block text-[15px] font-semibold text-foreground">Envío a domicilio</span>
+          <span className="block text-[15px] font-semibold text-foreground">Enviar a mi domicilio</span>
           <span className="block text-[13px] text-muted-foreground">
             {entregaDias ? `${entregaDias} · ` : ""}se cotiza con tu CP
           </span>
         </span>
       </button>
+  );
+
+  return (
+    <div role="radiogroup" aria-label="¿Cómo lo recibes?" className="flex flex-col gap-2">
+      {MARCA.id === "ruli" ? [opcionEnvio, opcionRecoger] : [opcionRecoger, opcionEnvio]}
     </div>
   );
 }

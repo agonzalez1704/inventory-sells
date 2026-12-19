@@ -4,7 +4,7 @@ import { Precio } from "@/modules/tienda/PreciosCliente";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, MapPin, MessageCircle, ShieldCheck, Truck, Warehouse } from "lucide-react";
+import { ArrowLeft, ChevronRight, MapPin, MessageCircle, ShieldCheck, Store, Truck, Warehouse } from "lucide-react";
 import { foto } from "@/lib/foto";
 import { StepperPieza } from "./StepperPieza";
 import { formatPrecio } from "@/lib/money";
@@ -15,6 +15,7 @@ import { MARCA } from "@/lib/marca";
 import { puntosRecoger } from "@/lib/tienda-info";
 import { useTiendaInfo } from "./TiendaInfoProvider";
 import { useCart } from "./CartProvider";
+import { A_DOMICILIO, EN_SUCURSAL, sucursalPrimero } from "./donde";
 import { MAX_POR_PRODUCTO } from "./AddToCart";
 import { GaleriaFotos } from "./GaleriaFotos";
 
@@ -23,6 +24,14 @@ const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 // "Centro, Panorama y Norte" — with "o": the customer picks one.
 const unaDe = (xs: string[]) =>
   xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} o ${xs[xs.length - 1]}`;
+
+/** Ruli: what comes with each way of getting it. */
+const comoSeRecibe = (v: VarianteModelo) =>
+  !v.disponible
+    ? null
+    : v.almacen === EN_SUCURSAL
+      ? "Lista hoy en mostrador"
+      : "Te la enviamos, o la recoges cuando llegue a sucursal";
 
 /** Never a count: the storefront publishes no stock numbers. */
 function estado(v: VarianteModelo): { texto: string; tono: string } | null {
@@ -61,6 +70,9 @@ export function ModeloCompra({
 
   const v = m.variantes.find((x) => x.id === selId) ?? m.variantes[0];
   const varias = m.variantes.length > 1;
+  // Ruli: the options read "Recoger en sucursal" / "A domicilio" (donde.ts).
+  const ruli = MARCA.id === "ruli";
+  const opciones = ruli ? [...m.variantes].sort(sucursalPrimero) : m.variantes;
   // The same part number in several inventories (Mostrador, CEDIS): the
   // inventory IS the choice, so it leads each option instead of the part name
   // repeated three times.
@@ -175,13 +187,14 @@ export function ModeloCompra({
             <>
               {/* Only a shop whose variants ARE quality tiers says "calidad". */}
               <h2 className="mt-4 text-[15px] font-semibold text-foreground">
-                {porAlmacen ? "Elige de qué almacén" : m.variantes.some((x) => x.calidad) ? "Elige la calidad" : "Elige la opción"}
+                {porAlmacen ? (ruli ? "¿Cómo la quieres?" : "Elige de qué almacén") : m.variantes.some((x) => x.calidad) ? "Elige la calidad" : "Elige la opción"}
               </h2>
-              <div role="radiogroup" aria-label="Calidad" className="mt-2 flex flex-col gap-2">
-                {m.variantes.map((x) => {
+              <div role="radiogroup" aria-label={ruli ? "¿Cómo la quieres?" : "Calidad"} className="mt-2 flex flex-col gap-2">
+                {opciones.map((x) => {
                   const on = x.id === v.id;
                   const e = estado(x);
-                  const detalle = [porAlmacen && (x.calidad ?? x.nombre), glosaDe(x.calidad), marcoDe(x.nombre)].filter(Boolean).join(" · ");
+                  const Icono = x.almacen === EN_SUCURSAL ? Store : x.almacen === A_DOMICILIO ? Truck : Warehouse;
+                  const detalle = [porAlmacen && (ruli ? comoSeRecibe(x) : (x.calidad ?? x.nombre)), glosaDe(x.calidad), marcoDe(x.nombre)].filter(Boolean).join(" · ");
                   return (
                     <button
                       key={x.id}
@@ -206,7 +219,7 @@ export function ModeloCompra({
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-semibold text-foreground">
                           {porAlmacen && (
-                            <Warehouse
+                            <Icono
                               aria-hidden
                               className={cn("h-4 w-4 shrink-0", on ? "text-tienda-600" : "text-muted-foreground")}
                             />
@@ -219,7 +232,7 @@ export function ModeloCompra({
                           )}
                         </span>
                         {(detalle || e) && (
-                          <span className={cn("block text-[13px] text-muted-foreground", porAlmacen && "line-clamp-1")}>
+                          <span className={cn("block text-[13px] text-muted-foreground", porAlmacen && !ruli && "line-clamp-1")}>
                             {detalle}
                             {detalle && e ? " · " : ""}
                             {e && <span className={e.tono}>{e.texto}</span>}
@@ -246,10 +259,24 @@ export function ModeloCompra({
             </div>
           )}
 
+          {!varias && v.disponible && v.almacen && ruli && (
+            <p className="mt-2 flex items-start gap-2 text-sm text-foreground">
+              {v.almacen === EN_SUCURSAL ? (
+                <Store aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-tienda-600" />
+              ) : (
+                <Truck aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-tienda-600" />
+              )}
+              <span>
+                <span className="font-semibold">{v.almacen}</span>
+                <span className="text-muted-foreground"> · {comoSeRecibe(v)}</span>
+              </span>
+            </p>
+          )}
+
           {debajoPrecios}
 
           <ul className="mt-5 space-y-2.5 text-sm text-muted-foreground">
-            {local && sucursales.length > 0 && (
+            {!ruli && local && sucursales.length > 0 && (
               <li className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-tienda-600" />
                 Recógela en {unaDe(sucursales)}
@@ -313,7 +340,7 @@ export function ModeloCompra({
                       precio_cents: v.precio_cents,
                       imagen: v.imagen ?? m.imagen,
                       max: maxV,
-                      almacen: porAlmacen ? v.almacen : null,
+                      almacen: porAlmacen || ruli ? v.almacen : null,
                     },
                     cantidad,
                   )

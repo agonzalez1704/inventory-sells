@@ -32,6 +32,7 @@ import { useTiendaInfo } from "./TiendaInfoProvider";
 import { puntosRecoger } from "@/lib/tienda-info";
 import { AddToCart, MAX_POR_PRODUCTO } from "./AddToCart";
 import { useCart } from "./CartProvider";
+import { EN_SUCURSAL, sucursalPrimero } from "./donde";
 import { CompatibleBox } from "./CompatibleBox";
 import { BarraPedido } from "./CartDrawer";
 import { logoDeMarca } from "./marca-logo";
@@ -575,14 +576,13 @@ export function ModeloCard({
   // from, and for stock on hand, pickup today (or the shop's shipping time).
   const tienda = useTiendaInfo();
   const almacenes = [...new Set(disponibles.map((v) => v.almacen).filter(Boolean))] as string[];
-  // Ruli: the same part in several warehouses, one priced option each. The
-  // card orders straight from the list, one button per warehouse, nearest
-  // first — mechanics know the part, opening its page for each was the friction.
-  const porAlmacen =
-    ES_RULI && n > 1 && almacenes.length === disponibles.length && disponibles.every((v) => v.precio_cents > 0);
-  const opciones = porAlmacen ? [...disponibles].sort((a, b) => (a.entrega_dias ?? 0) - (b.entrega_dias ?? 0)) : [];
+  // Ruli: one priced button per way of getting it (pickup, delivery), pickup
+  // first. The card orders straight from the list — mechanics know the part,
+  // opening its page for each was the friction.
+  const porAlmacen = ES_RULI && !agotado && disponibles.every((v) => v.almacen && v.precio_cents > 0);
+  const opciones = porAlmacen ? [...disponibles].sort(sucursalPrimero) : [];
   const entrega =
-    agotado || !locales.length
+    ES_RULI || agotado || !locales.length
       ? null
       : puntosRecoger(tienda).length
         ? "listo para recoger hoy"
@@ -735,9 +735,8 @@ export function ModeloCard({
       </div>
 
       {porAlmacen && (
-        // Full card width, under the photo. The nearest warehouse (Mostrador)
-        // is the big button — it's what mechanics almost always want; the
-        // others sit under it, smaller.
+        // Full card width, under the photo. Pickup is the red button — it's what
+        // mechanics almost always want; delivery sits under it, quieter.
         <div className="relative z-10 flex basis-full flex-col gap-2">
           {opciones.map((v, i) => (
             <OpcionAlmacen key={v.id} v={v} imagen={v.imagen ?? m.imagen} principal={i === 0} />
@@ -749,88 +748,71 @@ export function ModeloCard({
 }
 
 /**
- * One warehouse's option on a listing card. The main one is a full-width
- * "Agregar · Mostrador  $248"; the rest are a quiet "o pedirlo de …" line.
- * Once in the order either becomes its own − qty + control. Adding never opens
- * the cart: the next part is the next tap.
+ * One way of getting the part on a listing card: "Recoger en sucursal $248" or
+ * "A domicilio $260". Once in the order it becomes its own − qty + control.
+ * Adding never opens the cart: the next part is the next tap.
  */
 export function OpcionAlmacen({ v, imagen, principal }: { v: VarianteModelo; imagen: string | null; principal: boolean }) {
   const { add, items, setQty } = useCart();
   const qty = items.find((i) => i.id === v.id)?.qty ?? 0;
   const tope = v.tope ?? MAX_POR_PRODUCTO;
-  const dias = v.entrega_dias ? ` · +${v.entrega_dias} días` : "";
+  const enSucursal = v.almacen === EN_SUCURSAL;
+  const Icono = enSucursal ? Store : Truck;
+  const detalle = v.entrega_dias
+    ? `Llega en +${v.entrega_dias} días`
+    : enSucursal
+      ? "Lista hoy"
+      : "O la recoges en sucursal";
   const precio = formatPrecio(v.precio_cents);
-  const agregar = () =>
-    add({ id: v.id, nombre: v.nombre, precio_cents: v.precio_cents, imagen, max: tope, almacen: v.almacen }, 1, false);
-  const presion = "cursor-pointer transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]";
 
   if (qty > 0) {
-    const boton = cn(
-      "flex shrink-0 cursor-pointer items-center justify-center disabled:cursor-not-allowed disabled:opacity-30",
-      principal ? "h-11 w-11" : "h-9 w-9",
-    );
-    const icono = principal ? "h-4 w-4" : "h-3.5 w-3.5";
+    const boton =
+      "flex h-13 w-11 shrink-0 cursor-pointer items-center justify-center disabled:cursor-not-allowed disabled:opacity-30";
     return (
-      <div
-        className={cn(
-          "flex items-center justify-between gap-2 rounded-xl bg-tienda-50 pl-3 text-tienda-800 ring-1 ring-tienda-200 dark:bg-tienda-950/40 dark:text-tienda-200 dark:ring-tienda-800",
-          principal ? "h-11 text-sm" : "h-9 text-[13px]",
-        )}
-      >
-        <span className="min-w-0 truncate font-semibold">
-          {v.almacen} · <span className="tabular-nums">{precio}</span>
-          {qty >= tope ? " · ya no hay más" : dias}
+      <div className="flex min-h-13 items-center justify-between gap-2 rounded-xl bg-tienda-50 pl-3.5 text-sm text-tienda-800 ring-1 ring-tienda-200 dark:bg-tienda-950/40 dark:text-tienda-200 dark:ring-tienda-800">
+        <span className="min-w-0">
+          <span className="block truncate font-semibold">{v.almacen}</span>
+          <span className="block truncate text-xs tabular-nums">
+            {precio}
+            {qty >= tope && " · ya no hay más"}
+          </span>
         </span>
         <span className="flex items-center">
           <button type="button" onClick={() => setQty(v.id, qty - 1)} aria-label={qty === 1 ? `Quitar ${v.nombre}` : "Quitar uno"} className={boton}>
-            {qty === 1 ? <Trash2 className={icono} /> : <Minus className={icono} />}
+            {qty === 1 ? <Trash2 className="h-4 w-4" /> : <Minus className="h-4 w-4" />}
           </button>
           <span className="min-w-5 text-center font-bold tabular-nums">{qty}</span>
           <button type="button" onClick={() => setQty(v.id, qty + 1)} disabled={qty >= tope} aria-label="Agregar uno" className={boton}>
-            <Plus className={icono} />
+            <Plus className="h-4 w-4" />
           </button>
         </span>
       </div>
     );
   }
 
-  return principal ? (
+  return (
     <button
       type="button"
-      onClick={agregar}
-      aria-label={`Agregar ${v.nombre} de ${v.almacen}`}
+      onClick={() =>
+        add({ id: v.id, nombre: v.nombre, precio_cents: v.precio_cents, imagen, max: tope, almacen: v.almacen }, 1, false)
+      }
+      aria-label={`Agregar ${v.nombre}, ${v.almacen}, ${precio}`}
       className={cn(
-        "flex h-11 w-full items-center justify-between gap-3 rounded-xl bg-tienda-600 px-3.5 text-sm font-semibold text-white shadow-sm shadow-tienda-600/30 hover:bg-tienda-700",
-        presion,
+        "flex min-h-13 w-full cursor-pointer items-center gap-2.5 rounded-xl px-3.5 py-1.5 text-left text-sm font-semibold transition-[background-color,transform] duration-150 ease-out active:scale-[0.97]",
+        principal
+          ? "bg-tienda-600 text-white shadow-sm shadow-tienda-600/30 hover:bg-tienda-700"
+          : "bg-background text-foreground ring-1 ring-border hover:bg-muted",
       )}
     >
-      <span className="flex min-w-0 items-center gap-1.5">
-        <Plus className="h-4 w-4 shrink-0" />
-        <span className="truncate">
-          Agregar · {v.almacen}
-          {dias}
+      <Icono aria-hidden className="h-4 w-4 shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{v.almacen}</span>
+        <span className={cn("block truncate text-xs font-medium", principal ? "text-white/85" : "text-muted-foreground")}>
+          {detalle}
         </span>
       </span>
       <span className="shrink-0 tabular-nums">{precio}</span>
-    </button>
-  ) : (
-    <button
-      type="button"
-      onClick={agregar}
-      aria-label={`Agregar ${v.nombre} de ${v.almacen}`}
-      className={cn(
-        "flex h-9 w-full items-center justify-between gap-3 rounded-[10px] px-3 text-[13px] text-muted-foreground ring-1 ring-border hover:bg-muted",
-        presion,
-      )}
-    >
-      <span className="truncate">
-        o pedirlo de {v.almacen}
-        {dias}
-      </span>
-      <span className="flex shrink-0 items-center gap-1 font-semibold tabular-nums text-foreground">
-        {precio}
-        <Plus className="h-3.5 w-3.5" />
-      </span>
+      <Plus aria-hidden className="h-4 w-4 shrink-0" />
     </button>
   );
 }

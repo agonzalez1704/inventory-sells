@@ -8,6 +8,8 @@ import {
   useMemo,
   useState,
 } from "react";
+import { MARCA } from "@/lib/marca";
+import { A_DOMICILIO, EN_SUCURSAL, hayQueTraer, sinNombreDeAlmacen } from "./donde";
 
 // Cart lives in localStorage so a reload (or a WhatsApp detour) doesn't lose it.
 // Prices/stock here are only for DISPLAY — the order RPC re-reads both from the
@@ -75,7 +77,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const raw = localStorage.getItem(KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as CartItem[];
-        if (Array.isArray(parsed)) setItems(parsed.filter((i) => i?.id && i.qty > 0));
+        if (Array.isArray(parsed))
+          setItems(
+            parsed
+              .filter((i) => i?.id && i.qty > 0)
+              .map((i) => (MARCA.id === "ruli" ? { ...i, almacen: sinNombreDeAlmacen(i.almacen) } : i)),
+          );
       }
     } catch {
       // corrupt payload — start clean rather than crash the storefront
@@ -109,7 +116,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [entrega, ready]);
 
+  // Ruli: the button the customer tapped already says how they want it, so the
+  // order opens on that. Only the first part that has to travel moves it: after
+  // that, "¿Cómo lo recibes?" is theirs.
+  const vacio = items.length === 0;
+  const trae = hayQueTraer(items);
   const add = useCallback((item: Omit<CartItem, "qty">, qty = 1, abrir = true) => {
+    if (item.almacen === A_DOMICILIO && !trae) setEntrega((e) => ({ ...e, tipo: "envio" }));
+    else if (item.almacen === EN_SUCURSAL && vacio) setEntrega((e) => ({ ...e, tipo: "recoger" }));
     setItems((cur) => {
       const found = cur.find((i) => i.id === item.id);
       if (found) {
@@ -119,7 +133,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return [...cur, { ...item, qty: Math.min(qty, item.max) }];
     });
     if (abrir) setOpen(true);
-  }, []);
+  }, [trae, vacio]);
 
   const setQty = useCallback((id: string, qty: number) => {
     setItems((cur) =>
