@@ -30,13 +30,19 @@ export function ticketDeNota(l: Loan, pie: PieNota): TicketData {
     fecha: l.created_at,
     items: l.sale_items
       .filter((it) => it.products)
-      .map((it) => ({
-        nombre: it.products?.name ?? "Producto",
-        sku: it.products?.sku ?? null,
-        qty: it.qty,
-        precioUnit: Math.round(l.total_cents / Math.max(1, l.sale_items.reduce((s, i) => s + i.qty, 0))),
-        total: 0,
-      })),
+      .map((it) => {
+        // Older notes predate unit_price_cents; spread the total evenly for those.
+        const unit =
+          it.unit_price_cents ??
+          Math.round(l.total_cents / Math.max(1, l.sale_items.reduce((s, i) => s + i.qty, 0)));
+        return {
+          nombre: it.products?.name ?? "Producto",
+          sku: it.products?.sku ?? null,
+          qty: it.qty,
+          precioUnit: unit,
+          total: unit * it.qty,
+        };
+      }),
     total: l.total_cents,
     metodoPago: null,
     cliente: quienDebe(l),
