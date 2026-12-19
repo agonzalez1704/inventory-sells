@@ -13,5 +13,7 @@ export function prettyPhone(w: string | null): string | null {
   const d = w.replace(/\D/g, "");
   const local = d.startsWith("52") ? d.slice(2) : d;
   if (local.length !== 10) return `+${d}`;
-  return `+52 ${local.slice(0, 2)} ${local.slice(2, 6)} ${local.slice(6)}`;
+  // Only CDMX, Guadalajara and Monterrey have a 2-digit area code.
+  const lada = /^(55|56|33|81)/.test(local) ? 2 : 3;
+  return `+52 ${local.slice(0, lada)} ${local.slice(lada, 6)} ${local.slice(6)}`;
 }
