@@ -216,6 +216,7 @@ export function CatalogoView({
               </th>
               <th className="w-28 px-2">Clave</th>
               <th className="px-2">Descripción</th>
+              <th className="w-28 px-2">Sistema</th>
               <th className="w-36 px-2">Refacción</th>
               <th className="w-28 px-2">Marca</th>
               {autopartes && <th className="w-[26%] px-2">Carros</th>}
@@ -236,6 +237,9 @@ export function CatalogoView({
                 </td>
                 <td className="px-2 font-mono text-xs font-semibold">{x.sku}</td>
                 <td className="truncate px-2">{x.name}</td>
+                <td className="truncate px-2">
+                  {opciones.sistemas.find((s) => s.id === x.sistema)?.nombre ?? <span className="text-muted-foreground">—</span>}
+                </td>
                 <td className="truncate px-2">{x.familia_nombre ?? <span className="text-muted-foreground">—</span>}</td>
                 <td className="truncate px-2">{x.brand ?? <span className="text-muted-foreground">—</span>}</td>
                 {autopartes && (
@@ -262,7 +266,7 @@ export function CatalogoView({
             <button type="button" onClick={() => setAbierta(x.sku)} className="min-w-0 flex-1 cursor-pointer text-left">
               <span className="font-mono text-xs font-semibold text-brand-foreground">{x.sku}</span>
               <span className="text-xs text-muted-foreground">
-                {" "}· {x.familia_nombre ?? "sin refacción"} · {x.price_cents ? formatMXN(x.price_cents) : "sin precio"}
+                {" "}· {opciones.sistemas.find((s) => s.id === x.sistema)?.nombre ?? "sin sistema"} · {x.familia_nombre ?? "sin refacción"} · {x.price_cents ? formatMXN(x.price_cents) : "sin precio"}
               </span>
               <span className="mt-0.5 block text-sm font-semibold">{x.name}</span>
               {autopartes && <Carros carros={x.carros} />}

@@ -42,7 +42,8 @@ export function useBusquedaVehiculo({
 }: { alCargar?: (rows: PiezaVehiculo[]) => void; refrescar?: unknown } = {}) {
   const [vehiculo, setVehiculo] = useState<Vehiculo | null>(null);
   const [sistema, setSistema] = useState<string | null>(null);
-  const [familia, setFamilia] = useState<string | null>(null);
+  // Several at once: the customer asks for shocks and control arms together.
+  const [familiasSel, setFamiliasSel] = useState<string[]>([]);
   const [marcaPieza, setMarcaPieza] = useState<string | null>(null);
   const [soloStock, setSoloStock] = useState(false);
   const [piezas, setPiezas] = useState<PiezaVehiculo[]>([]);
@@ -106,7 +107,7 @@ export function useBusquedaVehiculo({
         n: (cuenta.get(p.familia)?.n ?? 0) + 1,
       });
     }
-    return [...cuenta.values()].sort((a, b) => b.n - a.n || a.nombre.localeCompare(b.nombre, "es"));
+    return [...cuenta.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
   }, [piezasUnicas, sistema]);
 
   // The part's brand (GROB, YOKOMITSU), counted inside the system and family
@@ -116,25 +117,25 @@ export function useBusquedaVehiculo({
     for (const p of piezasUnicas) {
       if (!p.brand) continue;
       if (sistema && (p.sistema ?? SIN_SISTEMA) !== sistema) continue;
-      if (familia && p.familia !== familia) continue;
+      if (familiasSel.length && !familiasSel.includes(p.familia ?? "")) continue;
       cuenta.set(p.brand, (cuenta.get(p.brand) ?? 0) + 1);
     }
     return [...cuenta].map(([nombre, n]) => ({ nombre, n })).sort((a, b) => b.n - a.n);
-  }, [piezasUnicas, sistema, familia]);
+  }, [piezasUnicas, sistema, familiasSel]);
 
   const visibles = useMemo(
     () =>
       piezas.filter(
         (p) =>
           (!sistema || (p.sistema ?? SIN_SISTEMA) === sistema) &&
-          (!familia || p.familia === familia) &&
+          (!familiasSel.length || familiasSel.includes(p.familia ?? "")) &&
           (!marcaPieza || p.brand === marcaPieza),
       ),
-    [piezas, sistema, familia, marcaPieza],
+    [piezas, sistema, familiasSel, marcaPieza],
   );
 
-  const textoFamilia = familia
-    ? (familias.find((f) => f.id === familia)?.nombre ?? "esa pieza")
+  const textoFamilia = familiasSel.length
+    ? familias.filter((f) => familiasSel.includes(f.id)).map((f) => f.nombre).join(", ") || "esa pieza"
     : sistema
       ? (sistemas.find((x) => x.id === sistema)?.nombre ?? "esa pieza")
       : "esa pieza";
@@ -142,7 +143,7 @@ export function useBusquedaVehiculo({
   function elegir(v: Vehiculo | null) {
     setVehiculo(v);
     setSistema(null);
-    setFamilia(null);
+    setFamiliasSel([]);
     setMarcaPieza(null);
     if (v) guardarReciente(v);
   }
@@ -157,8 +158,8 @@ export function useBusquedaVehiculo({
     setSoloStock,
     sistema,
     setSistema,
-    familia,
-    setFamilia,
+    familiasSel,
+    setFamiliasSel,
     marcaPieza,
     setMarcaPieza,
     sistemas,
@@ -172,7 +173,7 @@ export type BusquedaVehiculo = ReturnType<typeof useBusquedaVehiculo>;
 
 /** The picker until a car is chosen; then the car, kept in view, and its filters. */
 export function PanelVehiculo({ b }: { b: BusquedaVehiculo }) {
-  const { vehiculo, piezas, cargando, soloStock, sistema, familia, marcaPieza, sistemas, familias, marcasPieza } = b;
+  const { vehiculo, piezas, cargando, soloStock, sistema, familiasSel, marcaPieza, sistemas, familias, marcasPieza } = b;
   if (!vehiculo)
     return (
       <div className="mt-4">
@@ -217,7 +218,7 @@ export function PanelVehiculo({ b }: { b: BusquedaVehiculo }) {
       {sistemas.length > 0 && (
         <div className="space-y-2">
           <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <Chip active={sistema === null} onClick={() => { b.setSistema(null); b.setFamilia(null); }}>
+            <Chip active={sistema === null} onClick={() => { b.setSistema(null); b.setFamiliasSel([]); }}>
               Todo el carro <span className="tabular-nums opacity-60">{piezas.length}</span>
             </Chip>
             {sistemas.map((x) => (
@@ -226,7 +227,7 @@ export function PanelVehiculo({ b }: { b: BusquedaVehiculo }) {
                 active={sistema === x.id}
                 onClick={() => {
                   b.setSistema(sistema === x.id ? null : x.id);
-                  b.setFamilia(null);
+                  b.setFamiliasSel([]);
                 }}
               >
                 {x.nombre} <span className="tabular-nums opacity-60">{x.n}</span>
@@ -234,15 +235,22 @@ export function PanelVehiculo({ b }: { b: BusquedaVehiculo }) {
             ))}
           </div>
           {familias.length > 1 && (
-            <div className="flex gap-2 overflow-x-auto pb-1 pl-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            // Wraps on a computer: picking several means seeing them all.
+            <div className="flex gap-2 overflow-x-auto pb-1 pl-1 [scrollbar-width:none] lg:max-h-44 lg:flex-wrap lg:overflow-y-auto lg:[scrollbar-width:thin]">
               <span className="flex items-center pr-1 text-xs text-muted-foreground">
                 {sistema ? sistemas.find((x) => x.id === sistema)?.nombre : "Pieza"}:
               </span>
-              <Chip active={familia === null} onClick={() => b.setFamilia(null)}>
+              <Chip active={familiasSel.length === 0} onClick={() => b.setFamiliasSel([])}>
                 Todas
               </Chip>
               {familias.map((f) => (
-                <Chip key={f.id} active={familia === f.id} onClick={() => b.setFamilia(familia === f.id ? null : f.id)}>
+                <Chip
+                  key={f.id}
+                  active={familiasSel.includes(f.id)}
+                  onClick={() =>
+                    b.setFamiliasSel((xs) => (xs.includes(f.id) ? xs.filter((x) => x !== f.id) : [...xs, f.id]))
+                  }
+                >
                   {f.nombre} <span className="tabular-nums opacity-60">{f.n}</span>
                 </Chip>
               ))}

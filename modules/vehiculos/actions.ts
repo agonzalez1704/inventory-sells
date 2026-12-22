@@ -115,7 +115,8 @@ export async function piezasDeVehiculo(input: {
     p_sistema: input.sistema ?? null,
     p_version: input.version ?? null,
     p_solo_stock: input.soloStock ?? false,
-    p_limit: 300,
+    // The RPC's own ceiling: a version without a year (Jetta A4) brings 400 rows.
+    p_limit: 500,
   });
   if (error) throw new Error(error.message ?? "No se pudo buscar");
   // The cost never reaches a browser that may not see it — same rule as the
