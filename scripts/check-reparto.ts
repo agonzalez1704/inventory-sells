@@ -23,8 +23,10 @@ assert.equal(r.falta, 0);
 const solo = repartir([mostrador], 4);
 assert.deepEqual([solo.lineas.length, solo.lineas[0].qty, solo.falta], [1, 1, 3]);
 assert.equal(repartir([a("X", 5, 0, true), a("Y", 0, 10, true)], 2).lineas.length, 0);
-assert.equal(entregaTexto(0), "en tienda, inmediata");
-assert.equal(entregaTexto(null), "tiempo de entrega por confirmar");
+assert.equal(entregaTexto(mostrador), "en tienda, inmediata");
+assert.equal(entregaTexto(gdl), "tiempo de entrega por confirmar");
+assert.equal(entregaTexto({ ...gdl, entrega_dias: 0 }), "llega hoy mismo");
+assert.equal(entregaTexto({ ...gdl, entrega_horas: 3 }), "llega en 3 horas");
 
 const mx = (iso: string) => new Date(iso + "Z"); // wall clock as UTC fields
 const dia = (x: { llega: Date } | null) => x!.llega.toISOString().slice(0, 10);

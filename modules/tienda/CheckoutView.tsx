@@ -452,6 +452,11 @@ export function CheckoutView() {
                       <p className="line-clamp-2 text-[15px] font-semibold leading-snug text-foreground">{l.nombre}</p>
                       {l.es_dropship ? (
                         <p className="text-[13px] text-muted-foreground">Directo del proveedor · ~{dias(l.entrega_dias)}</p>
+                      ) : l.almacen === A_DOMICILIO && l.llega ? (
+                        // The time is to the branch; a parcel's own days are on its rate.
+                        <p className="text-[13px] text-muted-foreground">
+                          {recoger ? `${l.llega} a sucursal` : `${A_DOMICILIO} · ${l.llega.toLowerCase()} a sucursal y de ahí sale tu envío`}
+                        </p>
                       ) : l.entrega_dias > 0 ? (
                         <p className="text-[13px] text-amber-700">Sale de otra ciudad · +{dias(l.entrega_dias)}</p>
                       ) : l.almacen ? (
@@ -513,7 +518,10 @@ export function CheckoutView() {
                 )}
                 <p>
                   <span className="font-semibold text-foreground">Cuando llegue a sucursal:</span>{" "}
-                  {lineas.filter((l) => l.almacen === A_DOMICILIO).map((l) => l.nombre).join(", ")}. Te avisamos por WhatsApp.
+                  {lineas
+                    .filter((l) => l.almacen === A_DOMICILIO)
+                    .map((l) => (l.llega ? `${l.nombre} (${l.llega.toLowerCase()})` : l.nombre))
+                    .join(", ")}. Te avisamos por WhatsApp.
                 </p>
               </div>
             </Seccion>

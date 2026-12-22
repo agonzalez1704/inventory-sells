@@ -5,7 +5,7 @@ import { cotizarEnvio, paqueteParaPiezas, type Tarifa } from "@/lib/skydropx";
 import { buscarCP, type LugarCP } from "@/lib/cp-mexico";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { idMostrador } from "./lecturas";
-import { MOTIVO_TRAER, entregaDe, hayQueTraer } from "./donde";
+import { MOTIVO_TRAER, cuandoLlega, entregaDe, hayQueTraer } from "./donde";
 
 // Public checkout. Everything the browser sends is untrusted: prices and
 // availability are re-read from the catalog here, and again (under a row lock)
@@ -21,6 +21,8 @@ export type LineaValidada = {
   qty: number;
   /** Extra business days because this line's stock sits in another city. */
   entrega_dias: number;
+  /** What its warehouse promises (cuandoLlega). Null = nobody said. */
+  llega: string | null;
   /** The supplier ships this line straight to the customer. */
   es_dropship: boolean;
   /** Ruli: picked up at the counter or brought from another warehouse
@@ -49,7 +51,7 @@ type Row = {
   image_url: string | null;
   is_active: boolean;
   inventory_id: string;
-  inventories: { entrega_dias_habiles: number | null; es_dropship: boolean | null; solo_consulta: boolean | null } | null;
+  inventories: { entrega_dias_habiles: number | null; entrega_horas: number | null; es_dropship: boolean | null; solo_consulta: boolean | null } | null;
 };
 
 // Re-price the cart from the catalog. Never trust client prices.
@@ -63,7 +65,7 @@ export async function validarCarrito(
     const [{ data }, mostrador] = await Promise.all([
       insforgeAdmin.database
         .from("products")
-        .select("id, name, price_cents, quantity, image_url, is_active, inventory_id, inventories(entrega_dias_habiles, es_dropship, solo_consulta)")
+        .select("id, name, price_cents, quantity, image_url, is_active, inventory_id, inventories(entrega_dias_habiles, entrega_horas, es_dropship, solo_consulta)")
         .in("id", ids),
       idMostrador(),
     ]);
@@ -82,6 +84,7 @@ export async function validarCarrito(
         if (p) removidos.push(p.name);
         continue;
       }
+      const almacen = entregaDe(p.inventory_id, mostrador);
       out.push({
         id: p.id,
         nombre: p.name,
@@ -91,7 +94,12 @@ export async function validarCarrito(
         qty: dropship ? qty : Math.min(qty, p.quantity),
         entrega_dias: p.inventories?.entrega_dias_habiles ?? 0,
         es_dropship: dropship,
-        almacen: entregaDe(p.inventory_id, mostrador),
+        llega: cuandoLlega({
+          almacen,
+          entrega_dias: p.inventories?.entrega_dias_habiles,
+          entrega_horas: p.inventories?.entrega_horas,
+        }),
+        almacen,
       });
     }
     if (out.length === 0)

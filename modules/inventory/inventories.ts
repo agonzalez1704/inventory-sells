@@ -44,6 +44,7 @@ export async function editarInventario(
     nombre: string;
     ciudad: string | null;
     entregaDias: number | null;
+    entregaHoras: number | null;
     esDropship?: boolean;
     sucursalId?: string | null;
     soloConsulta?: boolean;
@@ -57,6 +58,9 @@ export async function editarInventario(
   if (!nombre) throw new Error("El nombre es obligatorio");
   if (campos.entregaDias != null && (!Number.isInteger(campos.entregaDias) || campos.entregaDias < 0))
     throw new Error("Los días de entrega deben ser un entero positivo");
+  const h = campos.entregaHoras;
+  if (h != null && (!Number.isInteger(h) || h < 1 || h > 72)) throw new Error("Las horas de entrega van de 1 a 72");
+  if (h != null && campos.entregaDias != null) throw new Error("Elige horas o días de entrega, no ambos");
   const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
   const dia = (d: number) => Number.isInteger(d) && d >= 1 && d <= 6;
   const ruta = campos.ruta ?? [];
@@ -76,6 +80,7 @@ export async function editarInventario(
       name: nombre,
       ciudad: campos.ciudad?.trim() || null,
       entrega_dias_habiles: campos.entregaDias,
+      entrega_horas: h,
       es_dropship: campos.esDropship ?? false,
       sucursal_id: campos.sucursalId ?? null,
       solo_consulta: campos.soloConsulta ?? false,

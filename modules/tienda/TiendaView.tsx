@@ -32,7 +32,7 @@ import { useTiendaInfo } from "./TiendaInfoProvider";
 import { puntosRecoger } from "@/lib/tienda-info";
 import { AddToCart, MAX_POR_PRODUCTO } from "./AddToCart";
 import { useCart } from "./CartProvider";
-import { EN_SUCURSAL, sucursalPrimero } from "./donde";
+import { EN_SUCURSAL, cuandoLlega, sucursalPrimero } from "./donde";
 import { CompatibleBox } from "./CompatibleBox";
 import { BarraPedido } from "./CartDrawer";
 import { logoDeMarca } from "./marca-logo";
@@ -758,11 +758,7 @@ export function OpcionAlmacen({ v, imagen, principal }: { v: VarianteModelo; ima
   const tope = v.tope ?? MAX_POR_PRODUCTO;
   const enSucursal = v.almacen === EN_SUCURSAL;
   const Icono = enSucursal ? Store : Truck;
-  const detalle = v.entrega_dias
-    ? `Llega en +${v.entrega_dias} días`
-    : enSucursal
-      ? "Lista hoy"
-      : "O la recoges en sucursal";
+  const detalle = cuandoLlega(v) ?? (enSucursal ? "Lista hoy" : "O la recoges en sucursal");
   const precio = formatPrecio(v.precio_cents);
 
   if (qty > 0) {

@@ -19,6 +19,7 @@ type Fila = {
     id: string;
     name: string;
     entrega_dias_habiles: number | null;
+    entrega_horas: number | null;
     solo_consulta: boolean | null;
     ruta: RutaDia[] | null;
     expres_activo: boolean | null;
@@ -28,6 +29,8 @@ type Fila = {
   } | null;
 };
 
+const horas = (a: Almacen) => a.entrega_horas ?? (a.entrega_dias ?? 99) * 24;
+
 /** Sellable almacenes per SKU, best first: in stock, the counter, soonest. */
 export async function almacenesDe(skus: string[]): Promise<Map<string, Almacen[]>> {
   const out = new Map<string, Almacen[]>();
@@ -36,7 +39,7 @@ export async function almacenesDe(skus: string[]): Promise<Map<string, Almacen[]
     insforgeAdmin.database
       .from("products")
       .select(
-        "id, sku, name, quantity, price_cents, image_url, inventories(id, name, entrega_dias_habiles, solo_consulta, ruta, expres_activo, expres_dias, expres_corte, expres_costo_cents)",
+        "id, sku, name, quantity, price_cents, image_url, inventories(id, name, entrega_dias_habiles, entrega_horas, solo_consulta, ruta, expres_activo, expres_dias, expres_corte, expres_costo_cents)",
       )
       .in("sku", [...new Set(skus)])
       .eq("is_active", true),
@@ -55,6 +58,7 @@ export async function almacenesDe(skus: string[]): Promise<Map<string, Almacen[]
       existencia: Math.max(0, Number(f.quantity ?? 0)),
       precio_mxn: f.price_cents / 100,
       entrega_dias: inv.entrega_dias_habiles ?? (mostrador ? 0 : null),
+      entrega_horas: inv.entrega_horas,
       imagen: f.image_url,
       es_mostrador: mostrador,
       ruta: Array.isArray(inv.ruta) && inv.ruta.length ? inv.ruta : null,
@@ -74,7 +78,7 @@ export async function almacenesDe(skus: string[]): Promise<Map<string, Almacen[]
         (a, b) =>
           Number(b.existencia > 0) - Number(a.existencia > 0) ||
           Number(b.es_mostrador) - Number(a.es_mostrador) ||
-          (a.entrega_dias ?? 99) - (b.entrega_dias ?? 99),
+          horas(a) - horas(b),
       ),
     );
   }

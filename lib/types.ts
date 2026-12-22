@@ -23,6 +23,8 @@ export interface Inventory {
   ciudad?: string | null;
   /** Extra business days for delivery from this warehouse. Null = local. */
   entrega_dias_habiles?: number | null;
+  /** Hours instead of days, for a warehouse nearby. Never both. */
+  entrega_horas?: number | null;
   /** Supplier ships straight to the customer: no own stock, no reserva. */
   es_dropship?: boolean;
   /** Physical branch: only sellers checked in there can sell this stock. */

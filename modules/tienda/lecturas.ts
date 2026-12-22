@@ -57,13 +57,13 @@ export async function modelosTienda(
 }
 
 /** Inventories the store sells from (not a supplier's solo-consulta), oldest first. */
-async function almacenesDeVenta(): Promise<[string, string][]> {
+async function almacenesDeVenta(): Promise<[string, string, number | null][]> {
   "use cache";
   cacheLife("hours");
   cacheTag("tienda");
-  const { data, error } = await insforgeAdmin.database.from("inventories").select("id, name").eq("solo_consulta", false).order("created_at");
+  const { data, error } = await insforgeAdmin.database.from("inventories").select("id, name, entrega_horas").eq("solo_consulta", false).order("created_at");
   if (error) throw new Error(`inventories: ${error.message}`);
-  return ((data ?? []) as { id: string; name: string }[]).map((i) => [i.id, i.name]);
+  return ((data ?? []) as { id: string; name: string; entrega_horas: number | null }[]).map((i) => [i.id, i.name, i.entrega_horas]);
 }
 
 /** Ruli's counter: the oldest inventory. Null in the other shops. */
@@ -82,7 +82,7 @@ export async function nombrarAlmacenes(modelos: ModeloTienda[]): Promise<void> {
   const ids = modelos.flatMap((m) => m.variantes.map((v) => v.id));
   if (!ids.length) return;
   const [almacenes, filas, mostrador] = await Promise.all([
-    almacenesDeVenta().then((a) => new Map(a)),
+    almacenesDeVenta().then((a) => new Map(a.map(([id, nombre, horas]) => [id, { nombre, horas }]))),
     inventarioDe(ids),
     idMostrador(),
   ]);
@@ -91,8 +91,9 @@ export async function nombrarAlmacenes(modelos: ModeloTienda[]): Promise<void> {
     for (const v of m.variantes) {
       const [, inv, existencia] = de.get(v.id) ?? [v.id, "", 0];
       v.tope = topeCarrito(existencia);
+      v.entrega_horas = almacenes.get(inv)?.horas ?? null;
       if (mostrador) v.almacen = entregaDe(inv, mostrador);
-      else if (almacenes.size > 1) v.almacen = almacenes.get(inv) ?? null;
+      else if (almacenes.size > 1) v.almacen = almacenes.get(inv)?.nombre ?? null;
     }
     if (mostrador) m.variantes = unaPorEntrega(m.variantes);
   }

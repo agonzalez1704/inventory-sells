@@ -13,26 +13,41 @@ export function entregaDe(inventoryId: string | null | undefined, mostrador: str
   return inventoryId === mostrador ? EN_SUCURSAL : A_DOMICILIO;
 }
 
-/** Same words twice on one part (two warehouses that ship) are one choice to
- *  the customer: keep the first, and variants arrive cheapest first.
+type Tiempo = { almacen?: string | null; entrega_dias?: number | null; entrega_horas?: number | null };
+
+/** When a part gets here, as its inventory was set up. Null = nobody said. */
+export function cuandoLlega(v: Tiempo): string | null {
+  if (v.almacen === EN_SUCURSAL) return null;
+  if (v.entrega_horas) return `Llega en ${v.entrega_horas} ${v.entrega_horas === 1 ? "hora" : "horas"}`;
+  const d = v.entrega_dias;
+  // Other shops: the days are on top of the shipping, and 0 is plain local stock.
+  if (v.almacen !== A_DOMICILIO) return d ? `Llega en +${d} días hábiles` : null;
+  if (d == null) return null;
+  return d === 0 ? "Llega hoy mismo" : `Llega en ${d} ${d === 1 ? "día hábil" : "días hábiles"}`;
+}
+
+/** Same words twice on one part (two warehouses that ship and take the same)
+ *  are one choice to the customer: keep the first, and variants arrive cheapest
+ *  first. A cheaper one that takes days never hides the one that comes today.
  *  ponytail: only that warehouse's stock counts; split the order across both if
  *  customers start hitting the cap. */
-export function unaPorEntrega<V extends { almacen?: string | null; disponible: boolean }>(variantes: V[]): V[] {
+export function unaPorEntrega<V extends Tiempo & { disponible: boolean }>(variantes: V[]): V[] {
+  const clave = (v: V) => `${v.almacen}|${cuandoLlega(v) ?? ""}`;
+  const conExistencia = new Set(variantes.filter((v) => v.disponible).map((v) => v.almacen));
   const elegida = new Map<string, V>();
   for (const v of variantes) {
-    if (!v.almacen) continue;
-    const antes = elegida.get(v.almacen);
-    if (!antes || (!antes.disponible && v.disponible)) elegida.set(v.almacen, v);
+    // Sold out there but not elsewhere: not a choice, whatever its time.
+    if (!v.almacen || (!v.disponible && conExistencia.has(v.almacen))) continue;
+    if (!elegida.has(clave(v))) elegida.set(clave(v), v);
   }
-  return variantes.filter((v) => !v.almacen || elegida.get(v.almacen) === v);
+  return variantes.filter((v) => !v.almacen || elegida.get(clave(v)) === v);
 }
 
 /** Pickup leads; then whatever arrives sooner. */
-export const sucursalPrimero = (
-  a: { almacen?: string | null; entrega_dias?: number | null },
-  b: { almacen?: string | null; entrega_dias?: number | null },
-): number =>
-  Number(b.almacen === EN_SUCURSAL) - Number(a.almacen === EN_SUCURSAL) || (a.entrega_dias ?? 0) - (b.entrega_dias ?? 0);
+export const sucursalPrimero = (a: Tiempo, b: Tiempo): number =>
+  Number(b.almacen === EN_SUCURSAL) - Number(a.almacen === EN_SUCURSAL) || horas(a) - horas(b);
+
+const horas = (v: Tiempo) => v.entrega_horas ?? (v.entrega_dias ?? 0) * 24;
 
 /** Anything that has to travel to the counter before it can be picked up. */
 export const hayQueTraer = (lineas: { almacen?: string | null }[]): boolean =>

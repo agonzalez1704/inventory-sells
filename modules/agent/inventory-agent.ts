@@ -549,7 +549,7 @@ Este número no está en el registro de clientes.
                           existencia: a.existencia,
                           precio_mxn: a.precio_mxn,
                           ...conDescuento(a.precio_mxn, a.product_id),
-                          ...(ops.length ? { opciones_entrega: ops } : { entrega: entregaTexto(a.entrega_dias) }),
+                          ...(ops.length ? { opciones_entrega: ops } : { entrega: entregaTexto(a) }),
                         };
                       }),
                     }
@@ -825,7 +825,7 @@ Este número no está en el registro de clientes.
                     ? { opciones_entrega: ops.map(({ fecha: _f, corte: _c, ...o }) => o) }
                     : l.es_mostrador
                       ? {}
-                      : { entrega: entregaTexto(l.entrega_dias) }),
+                      : { entrega: entregaTexto(l) }),
                 })),
                 ...(plan.falta > 0 ? { no_alcanza_faltan: plan.falta } : {}),
                 ...(entrega && faltaElegir ? { aviso: `"${entrega}" no está disponible para esta pieza ahora` } : {}),

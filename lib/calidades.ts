@@ -45,6 +45,8 @@ export type VarianteModelo = {
   ultima: boolean;
   /** Extra business days when the stock sits in another city. Null = local. */
   entrega_dias?: number | null;
+  /** Hours instead of days, for a warehouse nearby. Null = not in hours. */
+  entrega_horas?: number | null;
   /** Which inventory it comes from, set only when the options span several. */
   almacen?: string | null;
   /** Most the cart may hold of it (topeCarrito). Never shown as a number. */

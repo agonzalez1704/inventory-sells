@@ -15,7 +15,7 @@ import { MARCA } from "@/lib/marca";
 import { puntosRecoger } from "@/lib/tienda-info";
 import { useTiendaInfo } from "./TiendaInfoProvider";
 import { useCart } from "./CartProvider";
-import { A_DOMICILIO, EN_SUCURSAL, sucursalPrimero } from "./donde";
+import { A_DOMICILIO, EN_SUCURSAL, cuandoLlega, sucursalPrimero } from "./donde";
 import { MAX_POR_PRODUCTO } from "./AddToCart";
 import { GaleriaFotos } from "./GaleriaFotos";
 
@@ -31,13 +31,17 @@ const comoSeRecibe = (v: VarianteModelo) =>
     ? null
     : v.almacen === EN_SUCURSAL
       ? "Lista hoy en mostrador"
-      : "Te la enviamos, o la recoges cuando llegue a sucursal";
+      : cuandoLlega(v)
+        ? `${cuandoLlega(v)} · te la enviamos o la recoges en sucursal`
+        : "Te la enviamos, o la recoges cuando llegue a sucursal";
 
 /** Never a count: the storefront publishes no stock numbers. */
 function estado(v: VarianteModelo): { texto: string; tono: string } | null {
   if (!v.disponible) return { texto: "Agotada", tono: "text-muted-foreground" };
   if (v.ultima) return { texto: "Última pieza", tono: "text-amber-700" };
-  if ((v.entrega_dias ?? 0) > 0) return { texto: `Llega en +${v.entrega_dias} días hábiles`, tono: "text-amber-700" };
+  // Ruli's own words (comoSeRecibe) already say when.
+  const llega = v.almacen === A_DOMICILIO ? null : cuandoLlega(v);
+  if (llega) return { texto: llega, tono: "text-amber-700" };
   return null;
 }
 

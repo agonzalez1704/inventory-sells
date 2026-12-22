@@ -12,6 +12,8 @@ export type Almacen = {
   precio_mxn: number;
   /** Working days until it reaches the customer; 0 = on the counter; null = nobody set it. */
   entrega_dias: number | null;
+  /** Hours instead of days, for a warehouse nearby. */
+  entrega_horas?: number | null;
   imagen: string | null;
   /** The counter (oldest almacén): what it has goes out today, on its own quote. */
   es_mostrador: boolean;
@@ -20,8 +22,8 @@ export type Almacen = {
   expres: Expres;
 };
 
-export const entregaTexto = (d: number | null) =>
-  d === 0 ? "en tienda, inmediata" : d == null ? "tiempo de entrega por confirmar" : `llega en ${d} ${d === 1 ? "día hábil" : "días hábiles"}`;
+export const entregaTexto = ({ entrega_dias: d, entrega_horas: h, es_mostrador }: Pick<Almacen, "entrega_dias" | "entrega_horas" | "es_mostrador">) =>
+  h ? `llega en ${h} ${h === 1 ? "hora" : "horas"}` : d === 0 ? (es_mostrador ? "en tienda, inmediata" : "llega hoy mismo") : d == null ? "tiempo de entrega por confirmar" : `llega en ${d} ${d === 1 ? "día hábil" : "días hábiles"}`;
 
 /** Fill qty from the first almacén on: 4 wanted, 1 here = 1 here + 3 there. Priced rows only. */
 export function repartir(almacenes: Almacen[], qty: number) {

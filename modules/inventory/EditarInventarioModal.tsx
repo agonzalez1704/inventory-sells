@@ -27,9 +27,14 @@ export function EditarInventarioModal({
   const router = useRouter();
   const [nombre, setNombre] = useState(inventario.name);
   const [ciudad, setCiudad] = useState(inventario.ciudad ?? "");
-  const [dias, setDias] = useState(
-    inventario.entrega_dias_habiles != null ? String(inventario.entrega_dias_habiles) : "",
+  // How long it takes: unset, today, or a number of hours / business days.
+  const [unidad, setUnidad] = useState<"" | "hoy" | "horas" | "dias">(
+    inventario.entrega_horas ? "horas"
+      : inventario.entrega_dias_habiles == null ? ""
+      : inventario.entrega_dias_habiles === 0 ? "hoy" : "dias",
   );
+  const [cuanto, setCuanto] = useState(String(inventario.entrega_horas || inventario.entrega_dias_habiles || ""));
+  const conNumero = unidad === "horas" || unidad === "dias";
   const [dropship, setDropship] = useState(inventario.es_dropship ?? false);
   const [ruta, setRuta] = useState<RutaDia[]>(inventario.ruta ?? []);
   const [expres, setExpres] = useState<Expres>({
@@ -74,7 +79,8 @@ export function EditarInventarioModal({
         await editarInventario(inventario.id, {
           nombre,
           ciudad: ciudad.trim() || null,
-          entregaDias: dias.trim() === "" ? null : Number(dias),
+          entregaDias: unidad === "hoy" ? 0 : unidad === "dias" ? Number(cuanto) : null,
+          entregaHoras: unidad === "horas" ? Number(cuanto) : null,
           esDropship: dropship,
           sucursalId: sucursalId || null,
           soloConsulta: consulta,
@@ -109,23 +115,39 @@ export function EditarInventarioModal({
           </span>
           <Input value={ciudad} onChange={(e) => setCiudad(e.target.value)} placeholder="Irapuato" />
         </label>
-        <label className="block">
-          <span className="mb-1 block text-xs font-medium text-muted-foreground">
-            Días hábiles extra de entrega
-          </span>
-          <Input
-            type="number"
-            inputMode="numeric"
-            min={0}
-            step={1}
-            value={dias}
-            onChange={(e) => setDias(e.target.value)}
-            placeholder="Vacío = local, sin días extra"
-          />
-        </label>
+        <div>
+          <span className="mb-1 block text-xs font-medium text-muted-foreground">Tiempo de entrega</span>
+          <div className="flex gap-2">
+            {conNumero && (
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={unidad === "horas" ? 72 : undefined}
+                step={1}
+                required
+                aria-label={unidad === "horas" ? "Cuántas horas" : "Cuántos días hábiles"}
+                value={cuanto}
+                onChange={(e) => setCuanto(e.target.value)}
+                className="w-24"
+              />
+            )}
+            <select
+              aria-label="Tiempo de entrega"
+              value={unidad}
+              onChange={(e) => setUnidad(e.target.value as typeof unidad)}
+              className="h-10 min-w-0 flex-1 cursor-pointer rounded-lg border border-border bg-background px-3 text-sm outline-hidden focus:ring-2 focus:ring-ring/20"
+            >
+              <option value="">Sin definir</option>
+              <option value="hoy">Llega hoy mismo</option>
+              <option value="horas">Horas</option>
+              <option value="dias">Días hábiles</option>
+            </select>
+          </div>
+        </div>
         <p className="text-xs text-muted-foreground">
-          Los días se suman a la entrega estimada de todo pedido que incluya
-          piezas de este inventario, y la tienda lo dice en cada pieza.
+          Lo que tarda en llegar una pieza de este inventario. El cliente lo ve
+          en la tienda, en cada pieza y al pagar.
         </p>
         <RutaExpres nombre={nombre} ruta={ruta} setRuta={setRuta} expres={expres} setExpres={setExpres} />
         {sucursales.length > 0 && (
@@ -183,7 +205,7 @@ export function EditarInventarioModal({
           <Button type="button" variant="ghost" onClick={onClose} disabled={pending}>
             Cancelar
           </Button>
-          <Button type="submit" loading={pending} disabled={!nombre.trim()}>
+          <Button type="submit" loading={pending} disabled={!nombre.trim() || (conNumero && !(Number(cuanto) > 0))}>
             Guardar
           </Button>
         </div>
