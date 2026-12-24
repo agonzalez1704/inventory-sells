@@ -13,6 +13,7 @@ import { guardarSaliente } from "@/modules/agent/salientes";
 import { verificarEntradaTienda } from "@/modules/tienda/entrada-wa";
 import { atiendeTaller } from "@/modules/agent/taller";
 import { proveedorContesta } from "@/modules/compras/pedido";
+import { revisarTicket } from "@/modules/compras/revisar-ticket";
 
 export const maxDuration = 60;
 
@@ -172,7 +173,17 @@ export async function POST(req: Request) {
 
   // A supplier answering an order we sent: for a person, never for the agent.
   // A failure here falls through to the usual path rather than losing them.
-  if (telefono && (await proveedorContesta(telefono, clave, entrada).catch((e) => (console.error("proveedorContesta:", e), false)))) {
+  const pedidos = telefono
+    ? await proveedorContesta(telefono, clave, entrada).catch((e) => (console.error("proveedorContesta:", e), null))
+    : null;
+  if (pedidos) {
+    // Their ticket: does it charge what we have as cost?
+    const media = eventos.flatMap(({ message: m }) => {
+      const url = m?.kapso?.media_url;
+      const tipo = m?.kapso?.media_data?.content_type ?? null;
+      return url && (m?.type === "image" || (m?.type === "document" && tipo?.startsWith("application/pdf"))) ? [{ url, tipo }] : [];
+    });
+    if (media.length) after(() => revisarTicket(pedidos, media).catch((e) => console.error("revisarTicket:", e)));
     return new Response(null, { status: 200 });
   }
 

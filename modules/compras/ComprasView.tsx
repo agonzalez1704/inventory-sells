@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
+import { estadoTicket } from "./costo-ticket";
 import { mandarPedidoDeCompra, ponerCostoCompra, type Compra, type CompraEstado, type CuentaPorPagar } from "./actions";
 
 const TONO: Record<CompraEstado, "neutral" | "accent" | "warning"> = {
@@ -37,10 +38,13 @@ export function capturado(c: Compra): number {
 const sinCosto = (c: Compra) =>
   c.venta && c.estado === "recibida" ? (c.compra_items ?? []).filter((i) => !Number(i.costo_unitario_cents)) : [];
 
+const ticketDe = (c: Compra) => (c.estado === "recibida" ? estadoTicket(c.ticket_at, c.compra_items ?? []) : null);
+
 const FILTROS = [
   ["todas", "Todas", () => true],
   ["venta", "De una venta", (c: Compra) => !!c.venta],
   ["costo", "Falta costo", (c: Compra) => sinCosto(c).length > 0],
+  ["ticket", "Costo no coincide", (c: Compra) => ticketDe(c) === "no_coincide"],
 ] as const;
 
 export function ComprasView({
@@ -232,6 +236,7 @@ const cuando = (iso: string) => new Date(iso).toLocaleString("es-MX", { day: "nu
 
 function InsigniasVenta({ c }: { c: Compra }) {
   const v = c.venta!;
+  const ticket = ticketDe(c);
   return (
     <>
       <Badge tone="neutral">De una venta</Badge>
@@ -240,6 +245,9 @@ function InsigniasVenta({ c }: { c: Compra }) {
           {v.anulada && <Badge tone="danger">Venta anulada</Badge>}
           {v.saldo_cents > 0 && <Badge tone="warning">Por pagar</Badge>}
           {sinCosto(c).length > 0 && <Badge tone="danger">Falta costo</Badge>}
+          {ticket === "no_coincide" && <Badge tone="danger">Costo no coincide</Badge>}
+          {ticket === "revisar" && <Badge tone="warning">Revisar ticket</Badge>}
+          {ticket === "coincide" && <Badge tone="success">Costo coincide</Badge>}
           {v.contesto ? (
             <Badge tone="success">Contestó</Badge>
           ) : v.enviado ? (

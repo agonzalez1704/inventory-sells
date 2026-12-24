@@ -2,7 +2,7 @@ import "server-only";
 import { MARCA } from "@/lib/marca";
 import webpush from "web-push";
 import { insforgeAdmin } from "@/lib/insforge/admin";
-import { getAsignables } from "@/lib/auth/profile";
+import { getAsignables, getPermisos } from "@/lib/auth/profile";
 import { formatMXN } from "@/lib/money";
 
 let configured: boolean | null = null;
@@ -28,7 +28,7 @@ export type PushPayload = {
 };
 
 // Which events can notify, and the default when a user has no saved prefs.
-export type NotifKind = "venta" | "fiado" | "abono" | "cancelacion" | "garantia";
+export type NotifKind = "venta" | "fiado" | "abono" | "cancelacion" | "garantia" | "costo";
 
 // Low-level: push to specific users' devices. Best-effort; prunes dead subs.
 export async function pushToUsers(
@@ -259,6 +259,34 @@ export async function notifyAdmins(
 ): Promise<void> {
   const users = await adminsForKind(kind);
   await pushToUsers(users, payload);
+}
+
+/** A supplier's ticket doesn't match our cost. The amounts go only to people who
+ *  already see costs in Compras; the rest learn which order is on hold. */
+export async function notifyCostoDistinto(c: {
+  compraId: string;
+  folio: string;
+  proveedor: string;
+  chat: string | null;
+  piezas: string[];
+  detalle: string[];
+}): Promise<void> {
+  const users = await adminsForKind("costo");
+  const ven = await Promise.all(
+    users.map(async (u) => {
+      const p = await getPermisos(u);
+      return p.has("admin_total") || p.has("abastecer");
+    }),
+  );
+  const base = { title: `Costo no coincide · ${c.proveedor} ${c.folio}`, tag: `costo-${c.compraId}` };
+  await Promise.all([
+    pushToUsers(users.filter((_, i) => ven[i]), { ...base, body: c.detalle.join("\n"), url: `/compras/${c.compraId}` }),
+    pushToUsers(users.filter((_, i) => !ven[i]), {
+      ...base,
+      body: `${c.piezas.join(", ")}\nEl ticket del proveedor trae otro costo. Consulta con compras.`,
+      url: c.chat ? `/asesor?chat=${encodeURIComponent(c.chat)}` : "/asesor",
+    }),
+  ]);
 }
 
 const METODO_LABEL: Record<string, string> = {

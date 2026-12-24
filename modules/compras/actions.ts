@@ -23,6 +23,8 @@ export type CompraItem = {
   line_total_cents: number;
   /** How much of this line has been covered by itemized payments. */
   pagado_cents?: number;
+  /** Ruli: what the supplier's ticket charged for one, IVA included. */
+  costo_proveedor_cents?: number | null;
   products?: { sku: string; name: string; price_cents?: number } | null;
 };
 
@@ -46,6 +48,8 @@ export type Compra = {
   /** What the supplier quotes back ("C-0012"); only purchases born from a sale. */
   folio_pedido?: string | null;
   sale_id?: string | null;
+  /** Ruli: when the supplier's ticket arrived. */
+  ticket_at?: string | null;
   /** Ruli: how this purchase came out of a sale. */
   venta?: {
     almacen: string | null;
@@ -81,9 +85,9 @@ async function listarComprasRuli(): Promise<Compra[]> {
   const { data, error } = await insforgeAdmin.database
     .from("compras")
     .select(
-      `${COLS}, folio_pedido, sale_id, wa_estado, wa_clave, respondio_at, created_by, proveedores(nombre), ` +
+      `${COLS}, folio_pedido, sale_id, ticket_at, wa_estado, wa_clave, respondio_at, created_by, proveedores(nombre), ` +
         "inventories(name), sales(status, customer_name), " +
-        "compra_items(id, product_id, qty, costo_unitario_cents, line_total_cents, products(sku, name))",
+        "compra_items(id, product_id, qty, costo_unitario_cents, costo_proveedor_cents, line_total_cents, products(sku, name))",
     )
     .order("fecha_ingreso", { ascending: false })
     .order("created_at", { ascending: false })
@@ -151,8 +155,8 @@ export async function getCompra(id: string): Promise<Compra | null> {
   const { data } = await insforgeAdmin.database
     .from("compras")
     .select(
-      `${COLS}, ${MARCA.id === "ruli" ? "folio_pedido, sale_id, " : ""}proveedores(nombre), ` +
-        "compra_items(id, product_id, qty, costo_unitario_cents, line_total_cents, pagado_cents, products(sku, name, price_cents))",
+      `${COLS}, ${MARCA.id === "ruli" ? "folio_pedido, sale_id, ticket_at, " : ""}proveedores(nombre), ` +
+        `compra_items(id, product_id, qty, costo_unitario_cents, ${MARCA.id === "ruli" ? "costo_proveedor_cents, " : ""}line_total_cents, pagado_cents, products(sku, name, price_cents))`,
     )
     .eq("id", id)
     .maybeSingle();

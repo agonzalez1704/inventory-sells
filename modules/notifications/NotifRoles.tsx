@@ -17,6 +17,7 @@ const EVENTOS: { key: NotifKind; label: string; desc: string }[] = [
     label: "Garantías por aprobar",
     desc: "Un vendedor reportó una y espera decisión",
   },
+  { key: "costo", label: "Costo distinto", desc: "El ticket del proveedor no coincide con nuestro costo (más de 1%)" },
 ];
 
 /**

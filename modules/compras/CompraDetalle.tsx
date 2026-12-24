@@ -15,6 +15,7 @@ import type { SalesProduct } from "@/modules/sales/SalesScreen";
 import { ponerItem, quitarItem, recibirCompra, cancelarCompra, registrarNota, crearProductoEnCompra, agregarItemRecibida, type Compra } from "./actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CargarFactura } from "./CargarFactura";
+import { diferenciaPct, noCoincide } from "./costo-ticket";
 
 const fecha = (iso: string) =>
   new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso).toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" });
@@ -486,6 +487,12 @@ export function CompraDetalle({
                   <p className="text-xs text-muted-foreground">
                     {i.products?.sku} · {i.qty} × {formatMXN(i.costo_unitario_cents)}
                   </p>
+                  {!!i.costo_proveedor_cents && (
+                    <p className={cn("text-xs", noCoincide(i) ? "font-medium text-red-600 dark:text-red-400" : "text-muted-foreground")}>
+                      Ticket del proveedor: {formatMXN(i.costo_proveedor_cents)} con IVA
+                      {i.costo_unitario_cents > 0 && ` (${diferenciaPct(i.costo_unitario_cents, i.costo_proveedor_cents)})`}
+                    </p>
+                  )}
                 </div>
                 <p className="shrink-0 tabular-nums">{formatMXN(i.line_total_cents)}</p>
                 {editable && (

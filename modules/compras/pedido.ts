@@ -147,12 +147,13 @@ export async function enviarPedidos(
 /**
  * A supplier answering an order: kept in the bandeja for a person, never for
  * the sales agent. Only for a week after an order, so a supplier who also buys
- * from us is a customer again the rest of the time.
+ * from us is a customer again the rest of the time. Returns their recent
+ * orders, newest first; null when this isn't a supplier answering.
  */
-export async function proveedorContesta(telefono: string, clave: string, texto: string): Promise<boolean> {
-  if (MARCA.id !== "ruli") return false;
+export async function proveedorContesta(telefono: string, clave: string, texto: string): Promise<string[] | null> {
+  if (MARCA.id !== "ruli") return null;
   const diez = diezDigitos(telefono);
-  if (!diez) return false;
+  if (!diez) return null;
   const { data } = await DB.from("compras")
     .select("id, created_by, folio_pedido, respondio_at, proveedores(nombre, telefono)")
     .eq("wa_estado", "enviado")
@@ -168,7 +169,7 @@ export async function proveedorContesta(telefono: string, clave: string, texto: 
       proveedores: { nombre: string; telefono: string | null } | null;
     }[]
   ).filter((c) => diezDigitos(c.proveedores?.telefono) === diez);
-  if (!suyas.length) return false;
+  if (!suyas.length) return null;
 
   const nombre = suyas[0].proveedores?.nombre ?? "El proveedor";
   await guardarMensaje(clave, "user", texto);
@@ -186,5 +187,5 @@ export async function proveedorContesta(telefono: string, clave: string, texto: 
     url: `/asesor?chat=${encodeURIComponent(clave)}`,
     tag: `proveedor-${clave}`,
   });
-  return true;
+  return suyas.map((c) => c.id);
 }
