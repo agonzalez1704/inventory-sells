@@ -9,16 +9,5 @@ export default async function AsesorPage({ searchParams }: { searchParams: Promi
   await requirePagePermiso("pos_vender");
   const [inicial, perms, { chat }] = await Promise.all([listarConversaciones(), permisosDe(), searchParams]);
 
-  return (
-    <section className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">WhatsApp</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Conversaciones en vivo. Toma el control cuando haga falta; el bot se
-          detiene solo.
-        </p>
-      </div>
-      <BandejaView inicial={inicial} abrir={chat ?? null} puedeEnsenar={perms.has("admin_total")} />
-    </section>
-  );
+  return <BandejaView inicial={inicial} abrir={chat ?? null} puedeEnsenar={perms.has("admin_total")} />;
 }

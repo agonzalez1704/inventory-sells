@@ -9,6 +9,8 @@ import { assertPermiso, getPermisos, getProfile } from "@/lib/auth/profile";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { enviarPlantilla, enviarTexto } from "@/lib/kapso";
 import { MARCA } from "@/lib/marca";
+import { resolverRemitente } from "@/modules/agent/identidad";
+import { guardarMensaje } from "@/modules/agent/memoria";
 import { formatMXN } from "@/lib/money";
 import { pushToUsers, usuariosConPermiso, usuariosConRol } from "@/lib/push";
 import { urlBase } from "@/lib/url";
@@ -112,16 +114,16 @@ async function avisarEnCamino(saleId: string, repartidor: string | null, token: 
   const nombre = (s?.pidio_nombre ?? s?.customers?.telefono_etiqueta ?? s?.customer_name ?? "").split(" ")[0] || "hola";
   const quien = repartidor?.split(" ")[0] ?? "nuestro repartidor";
   const enlace = `${urlBase()}/v/${token}`;
+  const texto = `Hola ${nombre}, tu refacción de ${MARCA.tienda.nombre} va en camino con ${quien}. Aquí ves en qué va: ${enlace}`;
   try {
     // Outside the 24-hour window Meta only delivers an approved template.
     const plantilla = process.env.WA_PLANTILLA_EN_CAMINO;
     if (plantilla) await enviarPlantilla(phone, `52${tel}`, plantilla, [nombre, quien, enlace]);
-    else
-      await enviarTexto(
-        phone,
-        `52${tel}`,
-        `Hola ${nombre}, tu refacción de ${MARCA.tienda.nombre} va en camino con ${quien}. Aquí ves en qué va: ${enlace}`,
-      );
+    else await enviarTexto(phone, `52${tel}`, texto);
+    // In the bandeja like anything we wrote. It already went out, so failing to
+    // record it must not report it as unsent.
+    const r = await resolverRemitente([{ conversation: { phone_number: `52${tel}` } }]).catch(() => null);
+    if (r) await guardarMensaje(r.clave, "asesor", texto);
     return true;
   } catch (e) {
     console.error("avisarEnCamino failed:", e);

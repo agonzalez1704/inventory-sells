@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Bot, Send, User, Hand, MessageSquare, Loader2, Lightbulb } from "lucide-react";
+import { ArrowLeft, Bot, Send, User, Hand, ImageIcon, MessageSquare, Loader2, Lightbulb, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -26,16 +25,33 @@ import { EnsenarDrawer } from "./EnsenarDrawer";
 // needs no new infrastructure to keep working.
 const REFRESCO_MS = 5000;
 
+// Fixed zone: the server renders the list too, and it runs in UTC.
+const TZ = "America/Mexico_City";
 const hora = (iso: string) =>
-  new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-const fecha = (iso: string) => {
-  const d = new Date(iso);
-  const hoy = new Date();
-  const mismoDia = d.toDateString() === hoy.toDateString();
-  return mismoDia
+  new Date(iso).toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit", timeZone: TZ });
+const diaDe = (d: Date | string) => new Date(d).toLocaleDateString("en-CA", { timeZone: TZ });
+const fecha = (iso: string) =>
+  diaDe(iso) === diaDe(new Date())
     ? hora(iso)
-    : d.toLocaleDateString("es-MX", { day: "2-digit", month: "short" });
+    : new Date(iso).toLocaleDateString("es-MX", { day: "2-digit", month: "short", timeZone: TZ });
+/** The divider between days: "Hoy", "Ayer", "lunes, 21 de diciembre de 2026". */
+const tituloDia = (iso: string) => {
+  const dia = diaDe(iso);
+  if (dia === diaDe(new Date())) return "Hoy";
+  if (dia === diaDe(new Date(Date.now() - 86_400_000))) return "Ayer";
+  return new Date(iso).toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: TZ });
 };
+
+/** Loaded history plus a fresh page: each message once, oldest first. */
+const juntar = (a: MensajeBandeja[], b: MensajeBandeja[]) =>
+  [...new Map([...a, ...b].map((m) => [m.id, m])).values()].sort((x, y) =>
+    x.created_at < y.created_at ? -1 : x.created_at > y.created_at ? 1 : 0,
+  );
+
+// Accents and case don't count when looking someone up.
+const plano = (t: string) => t.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** What the customer read: without the agent's own ⟦notes⟧. */
+const sinNotas = (t: string) => t.replace(/\s*⟦[^⟧]*⟧/g, "");
 
 /** One customer's numbers together (a workshop's mechanics); unknown numbers alone. */
 type Grupo = {
@@ -73,41 +89,71 @@ export function BandejaView({
 }) {
   const [convs, setConvs] = useState(inicial);
   const grupos = useMemo(() => agrupar(convs), [convs]);
-  const [sel, setSel] = useState<string | null>(
-    (grupos.find((g) => g.convs.some((c) => c.clave === abrir)) ?? grupos[0])?.key ?? null,
-  );
+  const pedido = abrir ? grupos.find((g) => g.convs.some((c) => c.clave === abrir)) : undefined;
+  const [sel, setSel] = useState<string | null>((pedido ?? grupos[0])?.key ?? null);
+  // Phones show one pane at a time: the list, or the open thread.
+  const [enHilo, setEnHilo] = useState(!!pedido);
   const grupo = grupos.find((g) => g.key === sel) ?? null;
   // Which of the group's numbers the reply goes to; default its newest.
   const [destino, setDestino] = useState<string | null>(null);
   // Only one number's messages, or all of them.
   const [filtro, setFiltro] = useState<string | null>(null);
   const [hilo, setHilo] = useState<MensajeBandeja[]>([]);
+  // null until the first page lands: then, whether older messages remain.
+  const [hayMas, setHayMas] = useState<boolean | null>(null);
+  const [cargandoMas, setCargandoMas] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [soloAsesor, setSoloAsesor] = useState(false);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
   // The agent reply being taught from, if the panel is open.
   const [ensenar, setEnsenar] = useState<MensajeBandeja | null>(null);
-  const finRef = useRef<HTMLDivElement>(null);
+  const cajaRef = useRef<HTMLDivElement>(null);
+  // At the bottom of the thread: only then do new messages scroll it.
+  const alFinal = useRef(true);
+  // The thread's height before older messages go on top, to stay in place.
+  const altoPrevio = useRef<number | null>(null);
+  // The chat on screen, for answers that arrive after switching to another.
+  const abierto = useRef(sel);
 
   const actual = grupo?.convs.find((c) => c.clave === destino) ?? grupo?.convs[0] ?? null;
-  const claves = grupo?.convs.map((c) => c.clave).join(",") ?? "";
+  // Sorted: the list reorders with every message, the thread is the same one.
+  const claves = grupo?.convs.map((c) => c.clave).sort().join(",") ?? "";
   const varios = (grupo?.convs.length ?? 0) > 1;
   const quienPorClave = new Map(grupo?.convs.map((c) => [c.clave, quienDe(c)]) ?? []);
-  const visibles = filtro ? hilo.filter((m) => m.numero === filtro) : hilo;
+  const visibles = useMemo(() => (filtro ? hilo.filter((m) => m.numero === filtro) : hilo), [hilo, filtro]);
+
+  const esperan = grupos.filter((g) => g.convs.some((c) => c.estado === "asesor")).length;
+  const buscado = plano(busca.trim());
+  const listados = grupos.filter(
+    (g) =>
+      (!soloAsesor || g.convs.some((c) => c.estado === "asesor")) &&
+      (!buscado ||
+        plano([g.nombre, ...g.convs.flatMap((c) => [c.telefono, c.username, c.quien])].join(" ")).includes(buscado)),
+  );
 
   function elegir(key: string) {
+    setEnHilo(true);
+    if (key === sel) return;
+    abierto.current = key;
+    alFinal.current = true;
     setSel(key);
     setDestino(null);
     setFiltro(null);
+    setHilo([]);
+    setHayMas(null);
+    setTexto(""); // a draft for one customer must not go to the next
   }
 
   const refrescar = useCallback(async () => {
+    const chat = abierto.current;
     try {
-      const [lista, mensajes] = await Promise.all([
-        listarConversaciones(),
-        claves ? verHilo(claves.split(",")) : Promise.resolve([]),
-      ]);
+      const [lista, pagina] = await Promise.all([listarConversaciones(), verHilo(claves ? claves.split(",") : [])]);
       setConvs(lista);
-      if (claves) setHilo(mensajes);
+      if (!claves || abierto.current !== chat) return;
+      setHilo((h) => juntar(h, pagina.mensajes));
+      // Later refreshes only see the newest page; what is older was settled.
+      setHayMas((h) => h ?? pagina.hayMas);
     } catch {
       /* a failed poll is not worth a toast; the next one will land */
     }
@@ -115,14 +161,38 @@ export function BandejaView({
 
   useEffect(() => {
     refrescar();
-    const t = setInterval(refrescar, REFRESCO_MS);
+    const t = setInterval(() => {
+      if (!document.hidden) refrescar();
+    }, REFRESCO_MS);
     return () => clearInterval(t);
   }, [refrescar]);
 
-  // Follow the conversation as it grows, the way a chat should.
-  useEffect(() => {
-    finRef.current?.scrollIntoView({ block: "end" });
-  }, [visibles.length]);
+  async function verAnteriores() {
+    if (!hilo.length || cargandoMas) return;
+    const chat = abierto.current;
+    setCargandoMas(true);
+    try {
+      const pagina = await verHilo(claves.split(","), hilo[0].created_at);
+      if (abierto.current !== chat) return;
+      altoPrevio.current = cajaRef.current?.scrollHeight ?? null;
+      setHilo((h) => juntar(h, pagina.mensajes));
+      setHayMas(pagina.hayMas);
+    } catch {
+      toast.error("No se pudieron traer los mensajes anteriores");
+    } finally {
+      setCargandoMas(false);
+    }
+  }
+
+  // Follow the conversation as it grows, unless they scrolled up to read.
+  useLayoutEffect(() => {
+    const caja = cajaRef.current;
+    if (!caja) return;
+    if (altoPrevio.current !== null) {
+      caja.scrollTop += caja.scrollHeight - altoPrevio.current;
+      altoPrevio.current = null;
+    } else if (alFinal.current) caja.scrollTop = caja.scrollHeight;
+  }, [visibles, enHilo]);
 
   async function alternarControl() {
     if (!actual) return;
@@ -140,13 +210,15 @@ export function BandejaView({
     if (!actual || !texto.trim()) return;
     setEnviando(true);
     const cuerpo = texto.trim();
+    const chat = abierto.current;
     setTexto("");
+    alFinal.current = true;
     try {
       unwrap(await responder(actual.clave, cuerpo));
       await refrescar();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo enviar");
-      setTexto(cuerpo); // don't lose what they wrote
+      if (abierto.current === chat) setTexto(cuerpo); // don't lose what they wrote
     } finally {
       setEnviando(false);
     }
@@ -163,59 +235,97 @@ export function BandejaView({
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div
+      data-alto="completo"
+      className="flex min-h-0 flex-1 overflow-hidden rounded-2xl border border-border bg-background shadow-card"
+    >
       {/* Lista */}
-      <Card className="overflow-hidden lg:col-span-1">
-        <ul className="max-h-[70vh] divide-y divide-border overflow-y-auto">
-          {grupos.map((g) => {
+      <div className={cn("w-full flex-col border-border lg:flex lg:w-80 lg:shrink-0 lg:border-r", enHilo ? "hidden" : "flex")}>
+        <div className="space-y-3 border-b border-border p-4">
+          <h1 className="text-xl font-semibold tracking-tight">WhatsApp</h1>
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              aria-label="Buscar un chat"
+              placeholder="Nombre o teléfono"
+              className="pl-9"
+            />
+          </div>
+          <div className="flex gap-1.5">
+            <Chip activo={!soloAsesor} onClick={() => setSoloAsesor(false)}>
+              Todos {grupos.length}
+            </Chip>
+            <Chip activo={soloAsesor} onClick={() => setSoloAsesor(true)}>
+              Con asesor {esperan}
+            </Chip>
+          </div>
+        </div>
+        <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+          {listados.length === 0 && (
+            <li className="px-4 py-8 text-center text-sm text-muted-foreground">
+              {buscado ? "Ningún chat con ese nombre o teléfono" : "Ningún chat espera a un asesor"}
+            </li>
+          )}
+          {listados.map((g) => {
             const c = g.convs[0];
             return (
               <li key={g.key}>
                 <button
                   onClick={() => elegir(g.key)}
+                  aria-current={sel === g.key ? "true" : undefined}
                   className={cn(
-                    "relative w-full cursor-pointer py-3 pl-4 pr-4 text-left transition-colors duration-150 hover:bg-muted/60",
+                    "relative w-full cursor-pointer px-4 py-3 text-left transition-colors duration-150 hover:bg-muted/60",
                     // A left rail marks the selection: a background alone reads as
                     // hover, and on a long list you lose your place.
                     sel === g.key &&
-                      "bg-muted before:absolute before:inset-y-0 before:left-0 before:w-[3px] before:bg-accent",
+                      "lg:bg-muted lg:before:absolute lg:before:inset-y-0 lg:before:left-0 lg:before:w-[3px] lg:before:bg-accent",
                   )}
                 >
                   <div className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{g.nombre}</span>
                     {g.convs.some((x) => x.estado === "asesor") && <Badge tone="warning">Asesor</Badge>}
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
-                      {fecha(c.ultimo_at)}
-                    </span>
+                    <span className="shrink-0 text-xs text-muted-foreground">{fecha(c.ultimo_at)}</span>
                   </div>
-                  {g.convs.length > 1 && (
-                    <p className="text-[11px] text-muted-foreground">{g.convs.length} números</p>
-                  )}
-                  <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                    {c.ultimo_rol === "assistant" && <Bot className="h-3 w-3 shrink-0 text-accent" />}
-                    {c.ultimo_rol === "asesor" && <Hand className="h-3 w-3 shrink-0" />}
+                  <p className="mt-1 flex items-center gap-1 text-[13px] text-muted-foreground">
+                    {c.ultimo_rol === "assistant" && <Bot aria-label="Agente" className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                    {c.ultimo_rol === "asesor" && <Hand aria-label="Asesor" className="h-3.5 w-3.5 shrink-0" />}
                     <span className="truncate">
                       {g.convs.length > 1 && c.ultimo_rol === "user" && `${quienDe(c)}: `}
-                      {c.ultimo_texto}
+                      {sinNotas(c.ultimo_texto).replace(/^\[foto\]/, "Foto:")}
                     </span>
+                  </p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    {g.convs.reduce((n, x) => n + x.mensajes, 0).toLocaleString("es-MX")} mensajes
+                    {g.convs.length > 1 && ` · ${g.convs.length} números`}
                   </p>
                 </button>
               </li>
             );
           })}
         </ul>
-      </Card>
+      </div>
 
       {/* Hilo */}
-      <Card className="flex max-h-[70vh] flex-col overflow-hidden lg:col-span-2">
+      <div className={cn("min-w-0 flex-1 flex-col lg:flex", enHilo ? "flex" : "hidden")}>
         {grupo && actual && (
           <>
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+            <div className="flex items-center gap-2 border-b border-border px-3 py-3 lg:px-4">
+              <button
+                type="button"
+                onClick={() => setEnHilo(false)}
+                aria-label="Volver a los chats"
+                className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
+              >
+                <ArrowLeft className="h-5 w-5" />
+              </button>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">
+                <h2 className="truncate text-base font-semibold">
                   {grupo.nombre}
                   {varios && <span className="font-normal text-muted-foreground"> · {quienDe(actual)}</span>}
-                </p>
+                </h2>
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs">
                   <span
                     className={cn(
@@ -234,8 +344,8 @@ export function BandejaView({
               </div>
               <Button
                 variant={actual.estado === "asesor" ? "secondary" : "accent"}
-                size="sm"
                 onClick={alternarControl}
+                className="shrink-0 px-3"
               >
                 {actual.estado === "asesor" ? (
                   <>
@@ -252,35 +362,53 @@ export function BandejaView({
             </div>
 
             {varios && (
-              <div role="tablist" aria-label="Ver mensajes de" className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2">
+              <div role="group" aria-label="Ver mensajes de" className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2">
                 {[null, ...grupo.convs.map((c) => c.clave)].map((k) => (
-                  <button
-                    key={k ?? "todos"}
-                    type="button"
-                    role="tab"
-                    aria-selected={filtro === k}
-                    onClick={() => setFiltro(k)}
-                    className={cn(
-                      "min-h-9 cursor-pointer rounded-full border px-3 text-xs font-medium transition-colors",
-                      filtro === k ? "border-foreground bg-foreground text-background" : "border-border hover:bg-muted",
-                    )}
-                  >
+                  <Chip key={k ?? "todos"} activo={filtro === k} onClick={() => setFiltro(k)}>
                     {k ? quienPorClave.get(k) : "Todos"}
-                  </button>
+                  </Chip>
                 ))}
               </div>
             )}
 
-            <div className="flex-1 space-y-2.5 overflow-y-auto bg-page p-4">
-              {visibles.map((m) => (
-                <Burbuja
-                  key={m.id}
-                  m={m}
-                  quien={varios && m.rol === "user" ? quienPorClave.get(m.numero) : undefined}
-                  onEnsenar={puedeEnsenar && m.rol === "assistant" ? () => setEnsenar(m) : undefined}
-                />
-              ))}
-              <div ref={finRef} />
+            <div
+              ref={cajaRef}
+              onScroll={(e) => {
+                const c = e.currentTarget;
+                alFinal.current = c.scrollHeight - c.scrollTop - c.clientHeight < 80;
+              }}
+              // The layout effect keeps the place; the browser's own anchoring would add to it.
+              className="min-h-0 flex-1 overflow-y-auto bg-page px-3 py-4 [overflow-anchor:none] lg:px-6"
+            >
+              <div className="mx-auto max-w-4xl space-y-2.5">
+                {hayMas === null ? (
+                  <p className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" /> Trayendo mensajes…
+                  </p>
+                ) : hayMas ? (
+                  <div className="flex justify-center pb-2">
+                    <Button variant="secondary" onClick={verAnteriores} loading={cargandoMas}>
+                      Ver mensajes anteriores
+                    </Button>
+                  </div>
+                ) : (
+                  <p className="pb-2 text-center text-xs text-muted-foreground">Aquí empieza la conversación</p>
+                )}
+                {visibles.map((m, i) => (
+                  <div key={m.id} className="space-y-2.5">
+                    {(i === 0 || diaDe(visibles[i - 1].created_at) !== diaDe(m.created_at)) && (
+                      <p className="py-2 text-center text-xs font-medium text-muted-foreground">
+                        {tituloDia(m.created_at)}
+                      </p>
+                    )}
+                    <Burbuja
+                      m={m}
+                      quien={varios && m.rol === "user" ? quienPorClave.get(m.numero) : undefined}
+                      onEnsenar={puedeEnsenar && m.rol === "assistant" ? () => setEnsenar(m) : undefined}
+                    />
+                  </div>
+                ))}
+              </div>
             </div>
 
             <div className="space-y-1.5 border-t border-border p-3">
@@ -302,8 +430,9 @@ export function BandejaView({
                   </SelectContent>
                 </Select>
               )}
-              <div className="flex gap-2">
-                <Input
+              <div className="flex items-end gap-2">
+                <textarea
+                  rows={1}
                   value={texto}
                   onChange={(e) => setTexto(e.target.value)}
                   onKeyDown={(e) => {
@@ -312,22 +441,28 @@ export function BandejaView({
                       enviar();
                     }
                   }}
-                  placeholder="Escribe y el bot queda en pausa…"
+                  aria-label="Mensaje"
+                  placeholder="Escribe un mensaje"
                   disabled={enviando}
+                  className="field-sizing-content max-h-36 min-h-11 w-full resize-none rounded-lg border border-border bg-background px-3 py-2.5 text-base placeholder:text-muted-foreground focus:border-ring focus:outline-hidden focus:ring-2 focus:ring-ring/10 disabled:opacity-50 sm:text-sm"
                 />
-                <Button onClick={enviar} loading={enviando} disabled={!texto.trim()}>
-                  {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                <Button
+                  onClick={enviar}
+                  loading={enviando}
+                  disabled={!texto.trim()}
+                  aria-label="Enviar"
+                  className="h-11 w-11 shrink-0 px-0"
+                >
+                  {!enviando && <Send className="h-4 w-4" />}
                 </Button>
               </div>
               {actual.estado === "bot" && (
-                <p className="text-[11px] text-muted-foreground">
-                  Al enviar tomas el control: si no, el bot seguiría contestando encima de ti.
-                </p>
+                <p className="text-xs text-muted-foreground">Al enviar tomas el control y el bot queda en pausa.</p>
               )}
             </div>
           </>
         )}
-      </Card>
+      </div>
       {puedeEnsenar && (
         <EnsenarDrawer
           clave={ensenar?.numero ?? actual?.clave ?? ""}
@@ -340,6 +475,37 @@ export function BandejaView({
         />
       )}
     </div>
+  );
+}
+
+function Chip({ activo, onClick, children }: { activo: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={activo}
+      onClick={onClick}
+      className={cn(
+        "min-h-9 cursor-pointer rounded-full border px-3 text-xs font-medium transition-colors",
+        activo ? "border-foreground bg-foreground text-background" : "border-border hover:bg-muted",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** WhatsApp's own *bold*, and links that open. */
+function conFormato(t: string) {
+  return t.split(/(\*[^*\n]+\*|https?:\/\/[^\s*]+)/).map((p, i) =>
+    i % 2 === 0 ? (
+      p
+    ) : p.startsWith("*") ? (
+      <strong key={i}>{p.slice(1, -1)}</strong>
+    ) : (
+      <a key={i} href={p} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+        {p}
+      </a>
+    ),
   );
 }
 
@@ -383,6 +549,8 @@ function Burbuja({ m, quien, onEnsenar }: { m: MensajeBandeja; quien?: string; o
   const delCliente = m.rol === "user";
   const v = VOZ[m.rol] ?? VOZ.assistant;
   const { Icono } = v;
+  const contenido = sinNotas(m.contenido);
+  const foto = contenido.startsWith("[foto] ");
   return (
     <div className={cn("flex", delCliente ? "justify-start" : "justify-end")}>
       <div
@@ -391,8 +559,11 @@ function Burbuja({ m, quien, onEnsenar }: { m: MensajeBandeja; quien?: string; o
           v.burbuja,
         )}
       >
-        <p className="whitespace-pre-wrap wrap-break-word leading-relaxed">{m.contenido.replace(/\n*⟦[^⟧]*⟧/g, "")}</p>
-        <p className={cn("mt-1 flex items-center gap-1 text-[10px]", v.meta)}>
+        <p className="whitespace-pre-wrap wrap-break-word leading-relaxed">
+          {foto && <ImageIcon aria-label="Foto" className="mr-1.5 inline h-4 w-4 align-text-bottom" />}
+          {conFormato(foto ? contenido.slice(7) : contenido)}
+        </p>
+        <p className={cn("mt-1 flex items-center gap-1 text-[11px]", v.meta)}>
           <Icono className="h-3 w-3" />
           {quien ?? v.etiqueta} · {hora(m.created_at)}
         </p>

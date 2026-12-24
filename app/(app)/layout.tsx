@@ -84,7 +84,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       }}
     />
     {/* Wide screens (the inventory's filter rail + table) opt out of the cap. */}
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 has-data-[ancho=completo]:max-w-none xl:has-data-[ancho=completo]:px-8">
+    {/* The inbox (data-alto) fills the screen below the top bar and scrolls inside. */}
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 has-data-[ancho=completo]:max-w-none xl:has-data-[ancho=completo]:px-8 has-data-[alto=completo]:flex has-data-[alto=completo]:h-[calc(100dvh-3.5rem)] has-data-[alto=completo]:max-w-none has-data-[alto=completo]:flex-col has-data-[alto=completo]:p-3 xl:has-data-[alto=completo]:h-dvh xl:has-data-[alto=completo]:p-4">
       <Suspense
         fallback={
           <div aria-busy className="animate-pulse space-y-4">

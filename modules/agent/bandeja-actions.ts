@@ -39,7 +39,7 @@ export type MensajeBandeja = {
 /** Every conversation, newest first — not only the ones the agent escalated. */
 export async function listarConversaciones(): Promise<ConversacionBandeja[]> {
   await assertPermiso("pos_vender");
-  const { data } = await insforgeAdmin.database.rpc("wa_bandeja", { p_limite: 100 });
+  const { data } = await insforgeAdmin.database.rpc("wa_bandeja", { p_limite: 500 });
   const convs = ((data ?? []) as ConversacionBandeja[]).map((c) => ({
     ...c,
     mensajes: Number(c.mensajes),
@@ -73,17 +73,27 @@ async function etiquetasDe(ids: string[]): Promise<Map<string, string>> {
   return m;
 }
 
-/** One customer's whole thread: every number it writes from, newest 400. */
-export async function verHilo(claves: string[]): Promise<MensajeBandeja[]> {
+const PAGINA = 200;
+
+/**
+ * One customer's thread, every number it writes from, oldest first: the newest
+ * page, or the page before `antesDe`. `hayMas` = there is older history.
+ */
+export async function verHilo(
+  claves: string[],
+  antesDe?: string,
+): Promise<{ mensajes: MensajeBandeja[]; hayMas: boolean }> {
   await assertPermiso("pos_vender");
-  if (!claves.length) return [];
-  const { data } = await insforgeAdmin.database
+  if (!claves.length) return { mensajes: [], hayMas: false };
+  let q = insforgeAdmin.database
     .from("wa_mensajes")
     .select("id, rol, contenido, created_at, numero")
-    .in("numero", claves)
-    .order("created_at", { ascending: false })
-    .limit(400);
-  return ((data ?? []) as MensajeBandeja[]).reverse();
+    .in("numero", claves);
+  if (antesDe) q = q.lt("created_at", antesDe);
+  const { data, error } = await q.order("created_at", { ascending: false }).limit(PAGINA + 1);
+  if (error) throw new Error(error.message ?? "No se pudieron leer los mensajes");
+  const filas = (data ?? []) as MensajeBandeja[];
+  return { mensajes: filas.slice(0, PAGINA).reverse(), hayMas: filas.length > PAGINA };
 }
 
 /**
