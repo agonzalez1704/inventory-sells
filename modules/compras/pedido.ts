@@ -78,7 +78,10 @@ async function mandar(c: Fila): Promise<string | null> {
     const params = parametrosPedido(quien, piezas, folio);
     if (!params) return "El pedido es muy largo para mandarlo solo: cópialo y mándalo";
     await enviarPlantilla(phone, para, plantilla, params);
-  } else return "Hace más de 24 horas que el proveedor no escribe";
+  } else {
+    console.error("enviarPedidos: falta WA_PLANTILLA_PEDIDO_PROVEEDOR");
+    return "Falta conectar la plantilla de WhatsApp para pedidos: cópialo y mándalo";
+  }
 
   // In the bandeja like anything we wrote, so their answer has its question.
   const r = await resolverRemitente([{ conversation: { phone_number: para } }]);
