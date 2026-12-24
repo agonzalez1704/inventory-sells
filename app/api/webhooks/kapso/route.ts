@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { after } from "next/server";
 import { responderMensaje } from "@/modules/agent/inventory-agent";
 import { detectarCliente } from "@/modules/agent/cliente";
 import { cargarHistorial, guardarMensaje, mensajesDelCliente } from "@/modules/agent/memoria";
@@ -8,6 +9,7 @@ import { resolverRemitente, etiqueta } from "@/modules/agent/identidad";
 import { getAgenteActivo, getAsesores } from "@/modules/config/lib";
 import { enviarTexto, descargarMedia } from "@/lib/kapso";
 import { mandarFotos } from "@/modules/agent/fotos";
+import { guardarSaliente } from "@/modules/agent/salientes";
 import { verificarEntradaTienda } from "@/modules/tienda/entrada-wa";
 import { atiendeTaller } from "@/modules/agent/taller";
 import { proveedorContesta } from "@/modules/compras/pedido";
@@ -101,6 +103,15 @@ export async function POST(req: Request) {
     payload = JSON.parse(raw);
   } catch {
     return new Response("bad json", { status: 400 });
+  }
+
+  // Something we sent: the app's own, or a person's from the phone or Kapso.
+  if (evento === "whatsapp.message.sent") {
+    const enviados = (Array.isArray(payload.data) ? payload.data : [payload]) as Parameters<typeof guardarSaliente>[0][];
+    after(() =>
+      Promise.all(enviados.map((ev) => guardarSaliente(ev).catch((e) => console.error("Kapso webhook: saliente falló:", e)))),
+    );
+    return new Response(null, { status: 200 });
   }
 
   if (evento !== "whatsapp.message.received") {

@@ -207,5 +207,7 @@ Además de las variables de Kapso (`KAPSO_API_KEY`, `KAPSO_PHONE_NUMBER_ID`,
 - El webhook se registra **del lado de Kapso**, apuntando a
   `<sandbox>/api/webhooks/kapso`. El `secret_key` lo genera quien llama a
   `crearWebhookMensajes()` y tiene que ser idéntico a `KAPSO_WEBHOOK_SECRET`, o
-  todo entra con 403.
+  todo entra con 403. Eventos: `whatsapp.message.received` y
+  `whatsapp.message.sent` (sin el segundo, lo que se conteste desde el celular
+  o desde Kapso no aparece en la bandeja).
 - Cargarle catálogo, o el agente contesta que no tiene nada.

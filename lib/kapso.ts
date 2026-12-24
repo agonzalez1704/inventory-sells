@@ -1,5 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
+import { insforgeAdmin } from "@/lib/insforge/admin";
 
 // Minimal Kapso (WhatsApp) client for a single business. Single connected
 // number + webhook secret live in env vars (no multi-tenant onboarding).
@@ -30,6 +31,24 @@ async function kapso<T>(path: string, init?: RequestInit): Promise<T> {
   return json as T;
 }
 
+// Every send goes through here, so its id is on record: Kapso also reports our
+// own messages back, and the webhook must not store them as a person's.
+async function enviar(phoneNumberId: string, body: Record<string, unknown>): Promise<void> {
+  const r = await kapso<{ messages?: { id?: string }[] }>(
+    `/meta/whatsapp/${META_VERSION}/${phoneNumberId}/messages`,
+    { method: "POST", body: JSON.stringify(body) },
+  );
+  const wamid = r.messages?.[0]?.id;
+  if (!wamid) return;
+  // It already went out: failing to note it must not read as a failed send.
+  try {
+    const { error } = await insforgeAdmin.database.from("wa_enviados").insert([{ wamid }]);
+    if (error) console.error("wa_enviados:", error.message);
+  } catch (e) {
+    console.error("wa_enviados:", e);
+  }
+}
+
 // Send a WhatsApp text reply (Meta proxy).
 //
 // A customer who adopted a @username has no phone number we can address, so the
@@ -42,15 +61,12 @@ export async function enviarTexto(
   recipientUserId?: string,
 ): Promise<void> {
   if (!to && !recipientUserId) throw new Error("Sin destinatario (ni teléfono ni BSUID)");
-  await kapso(`/meta/whatsapp/${META_VERSION}/${phoneNumberId}/messages`, {
-    method: "POST",
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      ...(to ? { to } : {}),
-      ...(recipientUserId ? { recipient: recipientUserId } : {}),
-      type: "text",
-      text: { body },
-    }),
+  await enviar(phoneNumberId, {
+    messaging_product: "whatsapp",
+    ...(to ? { to } : {}),
+    ...(recipientUserId ? { recipient: recipientUserId } : {}),
+    type: "text",
+    text: { body },
   });
 }
 
@@ -63,15 +79,12 @@ export async function enviarImagen(
   recipientUserId?: string,
 ): Promise<void> {
   if (!to && !recipientUserId) throw new Error("Sin destinatario (ni teléfono ni BSUID)");
-  await kapso(`/meta/whatsapp/${META_VERSION}/${phoneNumberId}/messages`, {
-    method: "POST",
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      ...(to ? { to } : {}),
-      ...(recipientUserId ? { recipient: recipientUserId } : {}),
-      type: "image",
-      image: { link, caption },
-    }),
+  await enviar(phoneNumberId, {
+    messaging_product: "whatsapp",
+    ...(to ? { to } : {}),
+    ...(recipientUserId ? { recipient: recipientUserId } : {}),
+    type: "image",
+    image: { link, caption },
   });
 }
 
@@ -84,20 +97,17 @@ export async function enviarPlantilla(
   parametros: string[],
   idioma = "es_MX",
 ): Promise<void> {
-  await kapso(`/meta/whatsapp/${META_VERSION}/${phoneNumberId}/messages`, {
-    method: "POST",
-    body: JSON.stringify({
-      messaging_product: "whatsapp",
-      to,
-      type: "template",
-      template: {
-        name: nombre,
-        language: { code: idioma },
-        components: parametros.length
-          ? [{ type: "body", parameters: parametros.map((text) => ({ type: "text", text })) }]
-          : [],
-      },
-    }),
+  await enviar(phoneNumberId, {
+    messaging_product: "whatsapp",
+    to,
+    type: "template",
+    template: {
+      name: nombre,
+      language: { code: idioma },
+      components: parametros.length
+        ? [{ type: "body", parameters: parametros.map((text) => ({ type: "text", text })) }]
+        : [],
+    },
   });
 }
 
@@ -144,7 +154,7 @@ export async function crearWebhookMensajes(
       body: JSON.stringify({
         whatsapp_webhook: {
           url: webhookUrl,
-          events: ["whatsapp.message.received"],
+          events: ["whatsapp.message.received", "whatsapp.message.sent"],
           kind: "kapso",
           payload_version: "v2",
           buffer_enabled: true,
