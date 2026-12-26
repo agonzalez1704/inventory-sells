@@ -3,6 +3,8 @@ import { getProfile, requirePagePermiso } from "@/lib/auth/profile";
 import { createInsForgeServerClient } from "@/lib/insforge/server";
 import { insforgeAdmin } from "@/lib/insforge/admin";
 import { mxHoy, rangoUTC } from "@/lib/caja-range";
+import { MARCA } from "@/lib/marca";
+import { resumenCredito, type NotaCreditoRow } from "@/modules/caja/credito";
 import {
   CajaView,
   type Gasto,
@@ -89,6 +91,7 @@ export default async function CajaPage({
     { data: salePagosData },
     { data: adelantoPagosData },
     { data: adelantosEntData },
+    { data: creditoData, error: creditoError },
   ] = await Promise.all([
     insforge.database
       .from("sales")
@@ -148,7 +151,22 @@ export default async function CajaPage({
       .eq("estado", "entregado")
       .gte("entregado_at", startISO)
       .lt("entregado_at", endISO),
+    // Sold on credit in the range, paid since or not. Not cash: it feeds its own
+    // section and none of the totals. Notes with an importe are guarantee cash,
+    // already counted in the drawer. cobro_al_entregar only exists in Ruli.
+    insforge.database
+      .from("sales")
+      .select(
+        `id, status, total_cents, customer_name, created_at, sold_by, ${MARCA.id === "ruli" ? "cobro_al_entregar, " : ""}sale_items(qty, products(name)), sale_pagos(monto_cents)`,
+      )
+      .or("status.eq.pending,and(status.eq.completed,settled_at.not.is.null)")
+      .is("importe_cents", null)
+      .gte("created_at", startISO)
+      .lt("created_at", endISO)
+      .order("created_at", { ascending: false }),
   ]);
+  // An empty section would read as "nothing sold on credit".
+  if (creditoError) throw new Error(`Ventas a crédito: ${creditoError.message}`);
   const hace90 = rangoUTC(new Date(Date.parse(`${to}T12:00:00Z`) - 90 * 86_400_000).toISOString().slice(0, 10), to).startISO;
   const [{ data: inventoriesData }, { data: catG }, { data: catI }] = await Promise.all([
     insforge.database.from("inventories").select("id, name, corte_aparte"),
@@ -281,6 +299,10 @@ export default async function CajaPage({
     // they count only in the global corte.
     adelantosEnt = [];
   }
+
+  const credito = resumenCredito(
+    ((creditoData ?? []) as unknown as NotaCreditoRow[]).filter((v) => enSucursal(v.sold_by, v.created_at)),
+  );
 
   // --- Income (cash in by day/method) ---
   const ingresosPorMetodo = cero();
@@ -762,6 +784,7 @@ export default async function CajaPage({
         categorias: { gasto: unicas(catG), ingreso: unicas(catI) },
         isAdmin,
         ventasCount,
+        credito,
         ingresosPorMetodo,
         adelantosPorMetodo,
         gastosPorMetodo,

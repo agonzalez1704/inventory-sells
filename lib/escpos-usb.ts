@@ -134,7 +134,7 @@ export function buildEscPosCorte(d: CorteData): Uint8Array {
     p.lr(l.label, `${formatMXN(l.ingresos)}${l.gastos ? ` /-${formatMXN(l.gastos)}` : ""}`);
   }
   p.sep();
-  p.lr("Ventas", String(d.ventasCount));
+  p.lr("Ventas cobradas", String(d.ventasCount));
   p.lr("Ingresos", formatMXN(d.ingresosTotal));
   p.lr(`Gastos (${d.gastosCount})`, `-${formatMXN(d.gastosTotal)}`);
   if (d.devolucionesCount) {
@@ -144,6 +144,12 @@ export function buildEscPosCorte(d: CorteData): Uint8Array {
   p.bold(true).lr("BALANCE", formatMXN(d.balance)).bold(false);
   p.lr("Efectivo en caja", formatMXN(d.efectivoCaja));
   if (d.ganancia !== null) p.lr("Ganancia neta (venta)", formatMXN(d.ganancia));
+  if (d.credito.notas) {
+    p.sep();
+    p.line("Ventas a crédito (no es efectivo):");
+    p.lr(`Notas (${d.credito.notas})`, formatMXN(d.credito.total));
+    p.lr("Por cobrar", formatMXN(d.credito.resta));
+  }
   if (d.etiquetado.length) {
     p.sep();
     p.line("Efectivo etiquetado (incluido):");

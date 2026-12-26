@@ -17,6 +17,7 @@ export type CorteData = {
   balance: number;
   efectivoCaja: number;
   ventasCount: number;
+  credito: { notas: number; total: number; resta: number }; // not cash: outside the totals
   gastosCount: number;
   devolucionesCount: number;
   etiquetado: { tag: string; monto: number }[];
@@ -61,7 +62,7 @@ export function buildCorteHTML(d: CorteData): string {
   <div class="hdr">Ingresos por método (ventas / gastos)</div>
   ${filas || '<div class="muted">Sin movimientos</div>'}
   <div class="sep"></div>
-  <div class="row"><span>Ventas</span><span class="amt">${d.ventasCount}</span></div>
+  <div class="row"><span>Ventas cobradas</span><span class="amt">${d.ventasCount}</span></div>
   <div class="row"><span>Ingresos</span><span class="amt">${formatMXN(d.ingresosTotal)}</span></div>
   <div class="row"><span>Gastos (${d.gastosCount})</span><span class="amt">−${formatMXN(d.gastosTotal)}</span></div>
   ${d.devolucionesCount ? `<div class="row"><span>Devoluciones (${d.devolucionesCount})</span><span class="amt">−${formatMXN(d.devolucionesTotal)}</span></div>` : ""}
@@ -69,6 +70,11 @@ export function buildCorteHTML(d: CorteData): string {
   <div class="row big"><span>BALANCE</span><span>${formatMXN(d.balance)}</span></div>
   <div class="row"><span>Efectivo en caja</span><span class="amt">${formatMXN(d.efectivoCaja)}</span></div>
   ${d.ganancia !== null ? `<div class="row"><span>Ganancia neta (venta)</span><span class="amt">${formatMXN(d.ganancia)}</span></div>` : ""}
+  ${
+    d.credito.notas
+      ? `<div class="sep"></div><div class="hdr">Ventas a crédito (no es efectivo)</div><div class="row"><span>Notas (${d.credito.notas})</span><span class="amt">${formatMXN(d.credito.total)}</span></div><div class="row"><span>Por cobrar</span><span class="amt">${formatMXN(d.credito.resta)}</span></div>`
+      : ""
+  }
   ${
     d.etiquetado.length
       ? `<div class="sep"></div><div class="hdr">Efectivo etiquetado (incluido arriba)</div>` +

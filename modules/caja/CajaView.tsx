@@ -45,6 +45,7 @@ import { useIsMobile } from "@/components/use-is-mobile";
 import { AdjuntarImagen } from "@/components/ui/adjuntar-imagen";
 import { listarCuentas } from "@/modules/config/cuentas";
 import type { Cuenta } from "@/lib/bancos";
+import type { CreditoCorte } from "./credito";
 import { registrarGasto, eliminarGasto, registrarIngreso, eliminarIngreso, registrarDeposito, urlComprobanteGasto } from "./actions";
 
 const METODOS: [PaymentMethod, string][] = [
@@ -99,6 +100,8 @@ export type CajaData = {
   categorias: { gasto: string[]; ingreso: string[] };
   isAdmin: boolean;
   ventasCount: number;
+  /** Sold on credit in the range. Not cash: outside every total. */
+  credito: CreditoCorte;
   ingresosPorMetodo: Record<PaymentMethod, number>;
   adelantosPorMetodo: Record<PaymentMethod, number>; // subset of ingresos
   gastosPorMetodo: Record<PaymentMethod, number>;
@@ -297,6 +300,7 @@ export function CajaView({ data }: { data: CajaData }) {
       balance,
       efectivoCaja,
       ventasCount: data.ventasCount,
+      credito: { notas: data.credito.notas.length, total: data.credito.total, resta: data.credito.resta },
       gastosCount: data.gastos.length,
       devolucionesCount: data.devoluciones.length,
       etiquetado: data.etiquetado,
@@ -330,7 +334,7 @@ export function CajaView({ data }: { data: CajaData }) {
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight">Corte de caja</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {rangoLabel} · {data.ventasCount} ventas · {data.ingresos.length} ingresos extra · {data.gastos.length} gastos
+            {rangoLabel} · {data.ventasCount} ventas cobradas · {data.credito.notas.length} a crédito · {data.ingresos.length} ingresos extra · {data.gastos.length} gastos
             {data.devoluciones.length > 0 && ` · ${data.devoluciones.length} devoluciones`}
           </p>
         </div>
@@ -434,7 +438,7 @@ export function CajaView({ data }: { data: CajaData }) {
           icon={TrendingUp}
           label="Ingresos"
           value={formatMXN(data.ingresosTotal)}
-          sub={`${data.ventasCount} ventas · ${data.ingresos.length} ingresos extra`}
+          sub={`${data.ventasCount} ventas cobradas · ${data.ingresos.length} ingresos extra`}
           tone="in"
           onClick={data.ingresosDetalle.length > 0 ? () => setVentasOpen(true) : undefined}
         />
@@ -518,6 +522,48 @@ export function CajaView({ data }: { data: CajaData }) {
                 )}
               </table>
             </div>
+          </Bandeja>
+
+          <Bandeja titulo="Ventas a crédito" sub="Lo que se fió en estas fechas. No es dinero en caja: entra a Ingresos cuando lo abonan.">
+            {data.credito.notas.length === 0 ? (
+              <p className="border-t border-border/70 px-4 py-8 text-center text-sm text-muted-foreground">Sin ventas a crédito en este rango.</p>
+            ) : (
+              <>
+                <ul className="max-h-96 overflow-y-auto">
+                  {data.credito.notas.map((n) => (
+                    <li key={n.id}>
+                      <Link
+                        href={n.resta > 0 ? `/fiados?fiado=${n.id}` : `/ventas?venta=${n.id}`}
+                        className="flex items-center gap-3 border-t border-border/70 px-4 py-3 text-sm hover:bg-muted/40"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{n.cliente}</span>
+                          <span className="block truncate text-xs text-muted-foreground">
+                            {new Date(n.fecha).toLocaleString("es-MX", { timeZone: "America/Mexico_City", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {n.piezas}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-right tabular-nums">
+                          <span className="block font-semibold">{formatMXN(n.total)}</span>
+                          <span className={cn("block text-xs", n.resta ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400")}>
+                            {n.resta === 0 ? "Pagada" : n.alEntregar ? "Se cobra al entregar" : n.resta < n.total ? `Resta ${formatMXN(n.resta)}` : "Sin abonos"}
+                          </span>
+                        </span>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-4 py-2.5 text-sm font-semibold tabular-nums">
+                  <span>
+                    {data.credito.notas.length} {data.credito.notas.length === 1 ? "nota" : "notas"}
+                  </span>
+                  <span className="text-right">
+                    {formatMXN(data.credito.total)}
+                    <span className="ml-3 text-amber-700 dark:text-amber-400">Por cobrar {formatMXN(data.credito.resta)}</span>
+                  </span>
+                </div>
+              </>
+            )}
           </Bandeja>
 
           {data.porInventarioAparte.map((inv) => (
