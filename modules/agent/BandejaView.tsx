@@ -142,7 +142,7 @@ export function BandejaView({
 
   const cuenta = (s: Seccion) => grupos.filter((g) => g.convs.some((c) => seccionDe(c) === s)).length;
   const nombreDueno = (c: ConversacionBandeja) =>
-    !c.asesor_id ? "Por tomar" : c.asesor_id === yo ? "Yo" : (c.asesor ?? "Asesor");
+    c.asesor_id ? (c.asesor ?? "Asesor") : "Por tomar";
   const enVentas = convs.filter((c) => seccionDe(c) === "ventas");
   // Everyone with a sale now: unclaimed first, then me, then the rest.
   const lugar = (id: string) => (id === POR_TOMAR ? 0 : id === yo ? 1 : 2);
@@ -223,12 +223,22 @@ export function BandejaView({
     } else if (alFinal.current) caja.scrollTop = caja.scrollHeight;
   }, [visibles, enHilo]);
 
+  /** Taking a chat moves it to another section: go with it, or it seems to vanish. */
+  function seguir(chat: string | null, cambio: Partial<ConversacionBandeja>) {
+    if (!actual || !seccion || abierto.current !== chat) return;
+    const c = { ...actual, ...cambio };
+    setSeccion(seccionDe(c));
+    if (persona !== duenoDe(c)) setPersona(null);
+  }
+
   async function controlar(tomar: boolean) {
     if (!actual) return;
+    const chat = abierto.current;
     try {
       unwrap(await tomarConversacion(actual.clave, tomar));
       toast.success(tomar ? "Tomaste la conversación" : "Devuelta al bot");
-      refrescar();
+      await refrescar();
+      seguir(chat, { estado: tomar ? "asesor" : "bot", asesor_id: tomar ? yo : null });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error");
     }
@@ -236,10 +246,12 @@ export function BandejaView({
 
   async function moverCobranza() {
     if (!actual) return;
+    const chat = abierto.current;
     try {
       unwrap(await ponerCobranza(actual.clave, !actual.cobranza));
       toast.success(actual.cobranza ? "Ya no está en Cobranza" : "Ahora está en Cobranza");
-      refrescar();
+      await refrescar();
+      seguir(chat, { cobranza: !actual.cobranza });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error");
     }
@@ -255,6 +267,7 @@ export function BandejaView({
     try {
       unwrap(await responder(actual.clave, cuerpo));
       await refrescar();
+      seguir(chat, { estado: "asesor", asesor_id: yo });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "No se pudo enviar");
       if (abierto.current === chat) setTexto(cuerpo); // don't lose what they wrote
@@ -363,6 +376,7 @@ export function BandejaView({
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {g.convs.reduce((n, x) => n + x.mensajes, 0).toLocaleString("es-MX")} mensajes
                     {g.convs.length > 1 && ` · ${g.convs.length} números`}
+                    {s !== "ventas" && con.estado === "asesor" && con.asesor_id && ` · La lleva ${con.asesor}`}
                   </p>
                 </button>
               </li>
@@ -400,9 +414,7 @@ export function BandejaView({
                     <span className="text-amber-700 dark:text-amber-400">
                       Bot en pausa ·{" "}
                       {actual.asesor_id
-                        ? actual.asesor_id === yo
-                          ? "la llevas tú"
-                          : `la lleva ${actual.asesor}`
+                        ? `la lleva ${actual.asesor}${actual.asesor_id === yo ? " (tú)" : ""}`
                         : (actual.motivo ?? "nadie la ha tomado")}
                     </span>
                   ) : (
