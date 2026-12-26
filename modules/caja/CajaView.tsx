@@ -212,7 +212,7 @@ function Kpi({
       </span>
       <span
         className={cn(
-          "mt-1.5 block text-2xl font-semibold tabular-nums tracking-tight sm:text-[28px]",
+          "mt-1.5 block whitespace-nowrap text-xl font-semibold tabular-nums tracking-tight sm:text-[28px] xl:text-xl 2xl:text-[28px]",
           tone === "in" && "text-emerald-700 dark:text-emerald-400",
           tone === "out" && "text-red-600 dark:text-red-400",
           tone === "caja" && "text-brand-foreground",
@@ -220,7 +220,7 @@ function Kpi({
       >
         {value}
       </span>
-      {sub && <span className={cn("mt-0.5 block truncate text-xs", tone === "caja" ? "text-brand-foreground/80" : "text-muted-foreground")}>{sub}</span>}
+      {sub && <span className={cn("mt-0.5 block text-xs", tone === "caja" ? "text-brand-foreground/80" : "text-muted-foreground")}>{sub}</span>}
       {href && <span className="mt-1 block text-xs font-semibold text-brand-foreground">Ver cuadre del día →</span>}
     </span>
   );
@@ -433,7 +433,7 @@ export function CajaView({ data }: { data: CajaData }) {
         )}
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 *:last:col-span-2 xl:grid-cols-5 xl:*:last:col-span-1">
         <Kpi
           icon={TrendingUp}
           label="Ingresos"
@@ -448,6 +448,17 @@ export function CajaView({ data }: { data: CajaData }) {
           value={`−${formatMXN(data.gastosTotal + data.devolucionesTotal)}`}
           sub={`${data.gastos.length} gastos · ${data.devoluciones.length} devoluciones`}
           tone="out"
+        />
+        <Kpi
+          icon={Receipt}
+          label="A crédito"
+          value={formatMXN(data.credito.total)}
+          sub={`Por cobrar ${formatMXN(data.credito.resta)}`}
+          onClick={
+            data.credito.notas.length
+              ? () => document.getElementById("ventas-credito")?.scrollIntoView({ block: "start" })
+              : undefined
+          }
         />
         <Kpi icon={Scale} label="Balance" value={formatMXN(balance)} sub="Ingresos − gastos − devoluciones" />
         <Kpi
@@ -524,47 +535,49 @@ export function CajaView({ data }: { data: CajaData }) {
             </div>
           </Bandeja>
 
-          <Bandeja titulo="Ventas a crédito" sub="Lo que se fió en estas fechas. No es dinero en caja: entra a Ingresos cuando lo abonan.">
-            {data.credito.notas.length === 0 ? (
-              <p className="border-t border-border/70 px-4 py-8 text-center text-sm text-muted-foreground">Sin ventas a crédito en este rango.</p>
-            ) : (
-              <>
-                <ul className="max-h-96 overflow-y-auto">
-                  {data.credito.notas.map((n) => (
-                    <li key={n.id}>
-                      <Link
-                        href={n.resta > 0 ? `/fiados?fiado=${n.id}` : `/ventas?venta=${n.id}`}
-                        className="flex items-center gap-3 border-t border-border/70 px-4 py-3 text-sm hover:bg-muted/40"
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate font-medium">{n.cliente}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {new Date(n.fecha).toLocaleString("es-MX", { timeZone: "America/Mexico_City", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {n.piezas}
+          <div id="ventas-credito" className="scroll-mt-20">
+            <Bandeja titulo="Ventas a crédito" sub="Lo que se fió en estas fechas. No es dinero en caja: entra a Ingresos cuando lo abonan.">
+              {data.credito.notas.length === 0 ? (
+                <p className="border-t border-border/70 px-4 py-8 text-center text-sm text-muted-foreground">Sin ventas a crédito en este rango.</p>
+              ) : (
+                <>
+                  <ul className="max-h-96 overflow-y-auto">
+                    {data.credito.notas.map((n) => (
+                      <li key={n.id}>
+                        <Link
+                          href={n.resta > 0 ? `/fiados?fiado=${n.id}` : `/ventas?venta=${n.id}`}
+                          className="flex items-center gap-3 border-t border-border/70 px-4 py-3 text-sm hover:bg-muted/40"
+                        >
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{n.cliente}</span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {new Date(n.fecha).toLocaleString("es-MX", { timeZone: "America/Mexico_City", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {n.piezas}
+                            </span>
                           </span>
-                        </span>
-                        <span className="shrink-0 text-right tabular-nums">
-                          <span className="block font-semibold">{formatMXN(n.total)}</span>
-                          <span className={cn("block text-xs", n.resta ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400")}>
-                            {n.resta === 0 ? "Pagada" : n.alEntregar ? "Se cobra al entregar" : n.resta < n.total ? `Resta ${formatMXN(n.resta)}` : "Sin abonos"}
+                          <span className="shrink-0 text-right tabular-nums">
+                            <span className="block font-semibold">{formatMXN(n.total)}</span>
+                            <span className={cn("block text-xs", n.resta ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400")}>
+                              {n.resta === 0 ? "Pagada" : n.alEntregar ? "Se cobra al entregar" : n.resta < n.total ? `Resta ${formatMXN(n.resta)}` : "Sin abonos"}
+                            </span>
                           </span>
-                        </span>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-4 py-2.5 text-sm font-semibold tabular-nums">
-                  <span>
-                    {data.credito.notas.length} {data.credito.notas.length === 1 ? "nota" : "notas"}
-                  </span>
-                  <span className="text-right">
-                    {formatMXN(data.credito.total)}
-                    <span className="ml-3 text-amber-700 dark:text-amber-400">Por cobrar {formatMXN(data.credito.resta)}</span>
-                  </span>
-                </div>
-              </>
-            )}
-          </Bandeja>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 px-4 py-2.5 text-sm font-semibold tabular-nums">
+                    <span>
+                      {data.credito.notas.length} {data.credito.notas.length === 1 ? "nota" : "notas"}
+                    </span>
+                    <span className="text-right">
+                      {formatMXN(data.credito.total)}
+                      <span className="ml-3 text-amber-700 dark:text-amber-400">Por cobrar {formatMXN(data.credito.resta)}</span>
+                    </span>
+                  </div>
+                </>
+              )}
+            </Bandeja>
+          </div>
 
           {data.porInventarioAparte.map((inv) => (
             <Bandeja
