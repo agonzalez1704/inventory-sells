@@ -13,6 +13,7 @@ import { PrintTicketButtons } from "@/components/ticket/PrintTicketButtons";
 import { GarantiaModal } from "@/modules/garantias/GarantiaModal";
 import type { PickerCustomer } from "@/modules/customers/CustomerPicker";
 import { DevolucionPanel } from "./DevolucionPanel";
+import { OrigenVenta } from "./OrigenVenta";
 import type { TicketTienda } from "./PanelVenta";
 import type { SaleWithItems } from "./RecentSales";
 import type { VentaLista } from "./VentasView";
@@ -362,6 +363,7 @@ function PanelNotaVenta({
               ) : (
                 <p className="text-sm text-muted-foreground">Sin precios ni total: es nota de un compañero. Aquí ves qué piezas entregarle al cliente.</p>
               )}
+              <OrigenVenta saleId={n.id} />
               {v && n.pendiente && (
                 <Link href={`/fiados?fiado=${n.id}`} className="inline-flex h-10 items-center rounded-lg border border-border px-4 text-sm font-medium">
                   Abrir en Notas de crédito

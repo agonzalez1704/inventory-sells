@@ -41,6 +41,7 @@ const COLS =
 function partes(c: Fila) {
   return {
     quien: (c.proveedores?.contacto || c.proveedores?.nombre || "").trim(),
+    almacen: c.inventories?.name ?? null,
     folio: c.folio_pedido ?? c.id.slice(0, 8).toUpperCase(),
     piezas: c.compra_items.map((i) => ({
       qty: Number(i.qty),
@@ -68,14 +69,14 @@ async function mandar(c: Fila): Promise<string | null> {
   const diez = diezDigitos(c.proveedores?.telefono);
   if (!diez) return "El proveedor no tiene WhatsApp registrado";
   if (!phone) return "El WhatsApp de la refaccionaria no está conectado";
-  const { quien, folio, piezas } = partes(c);
+  const { quien, folio, piezas, almacen } = partes(c);
   const para = `52${diez}`;
-  const texto = textoPedido(quien, MARCA.tienda.nombre, piezas, folio);
+  const texto = textoPedido(quien, MARCA.tienda.nombre, piezas, folio, almacen);
 
   const plantilla = process.env.WA_PLANTILLA_PEDIDO_PROVEEDOR;
   if (await escribioHoy(diez)) await enviarTexto(phone, para, texto);
   else if (plantilla) {
-    const params = parametrosPedido(quien, piezas, folio);
+    const params = parametrosPedido(quien, piezas, folio, almacen);
     if (!params) return "El pedido es muy largo para mandarlo solo: cópialo y mándalo";
     await enviarPlantilla(phone, para, plantilla, params);
   } else {
@@ -130,13 +131,13 @@ export async function enviarPedidos(
             .eq("id", c.id);
         } else fallo = "Se está enviando";
       }
-      const { quien, folio, piezas } = partes(c);
+      const { quien, folio, piezas, almacen } = partes(c);
       return {
         compraId: c.id,
         proveedor: c.proveedores?.nombre ?? "Proveedor",
-        almacen: c.inventories?.name ?? null,
+        almacen,
         piezas: piezas.map(({ qty, nombre }) => ({ qty, nombre })),
-        texto: textoPedido(quien, MARCA.tienda.nombre, piezas, folio),
+        texto: textoPedido(quien, MARCA.tienda.nombre, piezas, folio, almacen),
         enviado,
         error: enviado ? null : fallo,
       };

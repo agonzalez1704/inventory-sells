@@ -12,6 +12,7 @@ import { CuentaChip } from "@/components/ui/cuenta";
 import { PrintTicketButtons } from "@/components/ticket/PrintTicketButtons";
 import { ComprobantesDeVenta } from "./ComprobantesDeVenta";
 import { DevolucionPanel } from "./DevolucionPanel";
+import { OrigenVenta } from "./OrigenVenta";
 import { cambiosDeVenta, type CambioVenta } from "./cambios-actions";
 import { METODO_LABEL, type VentaLista } from "./VentasView";
 
@@ -165,6 +166,7 @@ export function PanelVenta({
                 )}
               </div>
 
+              <OrigenVenta saleId={v.id} />
               <SurtidoBloque saleId={v.id} s={v} />
               <dl>
                 <p className="mb-1.5 text-[15px] font-semibold">Detalle</p>

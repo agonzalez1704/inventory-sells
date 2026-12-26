@@ -5,6 +5,8 @@ import type { EventoIdentidad } from "@/lib/wa-identidad";
 import { resolverRemitente } from "./identidad";
 import { guardarMensaje } from "./memoria";
 import { atiendeTaller } from "./taller";
+import { marcarCobranza } from "./handoff";
+import { esCobranza } from "./secciones";
 
 // Kapso can report our own message before the send call has returned its id.
 const ESPERA_MS = 5000;
@@ -32,4 +34,5 @@ export async function guardarSaliente(ev: EventoIdentidad & { message?: MensajeS
     return;
   }
   await guardarMensaje(r.clave, "asesor", texto);
+  if (esCobranza(texto)) await marcarCobranza(r.clave, true);
 }

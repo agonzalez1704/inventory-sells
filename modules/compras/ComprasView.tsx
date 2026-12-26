@@ -14,18 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Modal } from "@/components/ui/modal";
 import { estadoTicket } from "./costo-ticket";
-import { mandarPedidoDeCompra, ponerCostoCompra, type Compra, type CompraEstado, type CuentaPorPagar } from "./actions";
-
-const TONO: Record<CompraEstado, "neutral" | "accent" | "warning"> = {
-  borrador: "warning",
-  recibida: "accent",
-  cancelada: "neutral",
-};
-const ETIQUETA: Record<CompraEstado, string> = {
-  borrador: "Borrador",
-  recibida: "Recibida",
-  cancelada: "Cancelada",
-};
+import { etiquetaCompra, folioVenta } from "./estado";
+import { mandarPedidoDeCompra, marcarRecogida, ponerCostoCompra, type Compra, type CuentaPorPagar } from "./actions";
 
 const fecha = (iso: string) =>
   new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso}T00:00:00` : iso).toLocaleDateString("es-MX", { day: "2-digit", month: "short", year: "numeric" });
@@ -40,9 +30,12 @@ const sinCosto = (c: Compra) =>
 
 const ticketDe = (c: Compra) => (c.estado === "recibida" ? estadoTicket(c.ticket_at, c.compra_items ?? []) : null);
 
+const porRecoger = (c: Compra) => !!c.venta && c.estado === "recibida" && !c.venta.recogida && !c.venta.anulada;
+
 const FILTROS = [
   ["todas", "Todas", () => true],
   ["venta", "De una venta", (c: Compra) => !!c.venta],
+  ["recoger", "Por recoger", porRecoger],
   ["costo", "Falta costo", (c: Compra) => sinCosto(c).length > 0],
   ["ticket", "Costo no coincide", (c: Compra) => ticketDe(c) === "no_coincide"],
 ] as const;
@@ -62,7 +55,7 @@ export function ComprasView({
     const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const pasa = FILTROS.find(([k]) => k === filtro)![2];
     return compras.filter(pasa).filter((c) => {
-      const piezas = c.venta ? (c.compra_items ?? []).map((i) => `${i.products?.sku} ${i.products?.name}`).join(" ") : "";
+      const piezas = c.venta ? (c.compra_items ?? []).map((i) => `${i.products?.sku} ${i.products?.name}`).join(" ") + ` ${folioVenta(c.sale_id!)} ${c.venta.cliente ?? ""} ${c.venta.almacen ?? ""}` : "";
       const hay = `${c.folio_factura ?? ""} ${c.folio_pedido ?? ""} ${c.proveedores?.nombre ?? ""} ${piezas}`.toLowerCase();
       return tokens.every((t) => hay.includes(t));
     });
@@ -136,7 +129,7 @@ export function ComprasView({
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Buscar por folio o proveedor…"
+          placeholder="Buscar por folio, venta, cliente o proveedor…"
           className="h-10 pl-9"
         />
       </div>
@@ -183,7 +176,7 @@ export function ComprasView({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="font-medium">{c.folio_factura || c.folio_pedido || "Sin folio"}</p>
-                        <Badge tone={TONO[c.estado]}>{ETIQUETA[c.estado]}</Badge>
+                        <Badge tone={etiquetaCompra(c).tono}>{etiquetaCompra(c).texto}</Badge>
                         {c.venta && <InsigniasVenta c={c} />}
                         {c.condicion === "credito" && (
                           <Badge tone="neutral">
@@ -239,7 +232,7 @@ function InsigniasVenta({ c }: { c: Compra }) {
   const ticket = ticketDe(c);
   return (
     <>
-      <Badge tone="neutral">De una venta</Badge>
+      <Badge tone="neutral">Venta {folioVenta(c.sale_id!)}</Badge>
       {c.estado === "recibida" && (
         <>
           {v.anulada && <Badge tone="danger">Venta anulada</Badge>}
@@ -267,9 +260,14 @@ function AccionesVenta({ c, onCosto }: { c: Compra; onCosto: () => void }) {
   const v = c.venta!;
   const falta = sinCosto(c).length > 0;
   const enviar = !v.enviado && !v.anulada;
-  if (!falta && !enviar && !(v.contesto && v.chat)) return null;
   return (
     <div className="flex flex-wrap gap-2 px-4 pb-4">
+      {porRecoger(c) && <BotonRecogida compraId={c.id} />}
+      {!v.anulada && (
+        <Button asChild variant="secondary">
+          <Link href={`/mis-ventas?venta=${c.sale_id}`}>Ver venta</Link>
+        </Button>
+      )}
       {v.contesto && v.chat && (
         <Button asChild variant="secondary">
           <Link href={`/asesor?chat=${encodeURIComponent(v.chat)}`}>Ver respuesta</Link>
@@ -297,6 +295,25 @@ function AccionesVenta({ c, onCosto }: { c: Compra; onCosto: () => void }) {
         </Button>
       )}
     </div>
+  );
+}
+
+/** "Ya se recogió", with a way back for a wrong tap. */
+export function BotonRecogida({ compraId }: { compraId: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  function marcar(recogida: boolean) {
+    start(async () => {
+      const r = await marcarRecogida(compraId, recogida);
+      if (!r.ok) return void toast.error(r.error);
+      if (recogida) toast.success("Marcada como recogida", { action: { label: "Deshacer", onClick: () => marcar(false) } });
+      router.refresh();
+    });
+  }
+  return (
+    <Button onClick={() => marcar(true)} loading={pending}>
+      Ya se recogió
+    </Button>
   );
 }
 

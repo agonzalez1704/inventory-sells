@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Search, Trash2, PackageCheck, AlertTriangle, CheckCircle2, Ban, Clock, FileDown } from "lucide-react";
@@ -15,6 +16,8 @@ import type { SalesProduct } from "@/modules/sales/SalesScreen";
 import { ponerItem, quitarItem, recibirCompra, cancelarCompra, registrarNota, crearProductoEnCompra, agregarItemRecibida, type Compra } from "./actions";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CargarFactura } from "./CargarFactura";
+import { BotonRecogida } from "./ComprasView";
+import { etiquetaCompra, folioVenta } from "./estado";
 import { diferenciaPct, noCoincide } from "./costo-ticket";
 
 const fecha = (iso: string) =>
@@ -245,21 +248,7 @@ export function CompraDetalle({
               <h1 className="text-xl font-semibold tracking-tight">
                 {compra.folio_factura || compra.folio_pedido || "Sin folio"}
               </h1>
-              <Badge
-                tone={
-                  compra.estado === "recibida"
-                    ? "accent"
-                    : compra.estado === "borrador"
-                      ? "warning"
-                      : "neutral"
-                }
-              >
-                {compra.estado === "recibida"
-                  ? "Recibida"
-                  : compra.estado === "borrador"
-                    ? "Borrador"
-                    : "Cancelada"}
-              </Badge>
+              <Badge tone={etiquetaCompra(compra).tono}>{etiquetaCompra(compra).texto}</Badge>
               {compra.pronto_pago && (
                 <Badge tone="accent">
                   Pronto pago {compra.pronto_pago_pct}% a {compra.pronto_pago_dias} días
@@ -267,7 +256,7 @@ export function CompraDetalle({
               )}
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {compra.proveedores?.nombre ?? "—"} · ingresó {fecha(compra.fecha_ingreso)}
+              {compra.proveedores?.nombre ?? "—"} · {compra.venta ? "pedida" : "ingresó"} {fecha(compra.fecha_ingreso)}
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {compra.condicion === "credito" ? (
@@ -279,6 +268,17 @@ export function CompraDetalle({
                 "Contado"
               )}
             </p>
+            {compra.venta && (
+              <p className="mt-2 text-sm">
+                Para la venta{" "}
+                <Link href={`/mis-ventas?venta=${compra.sale_id}`} className="font-medium underline underline-offset-2">
+                  {folioVenta(compra.sale_id!)}
+                </Link>{" "}
+                de {compra.venta.cliente ?? "Mostrador"}
+                {compra.venta.vendedor && ` · la vendió ${compra.venta.vendedor}`}
+                {compra.venta.almacen && ` · se recoge en ${compra.venta.almacen}`}
+              </p>
+            )}
             {compra.notas && <p className="mt-1.5 text-xs text-muted-foreground">{compra.notas}</p>}
           </div>
           <div className="flex shrink-0 gap-2">
@@ -290,6 +290,7 @@ export function CompraDetalle({
                 PDF
               </Button>
             </a>
+            {compra.venta && recibida && !compra.venta.recogida && !compra.venta.anulada && <BotonRecogida compraId={compra.id} />}
             {editable && (
               <Button onClick={recibir} loading={pending} disabled={items.length === 0}>
                 <PackageCheck className="h-4 w-4" />

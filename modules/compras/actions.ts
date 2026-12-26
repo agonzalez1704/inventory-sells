@@ -11,6 +11,7 @@ import { attempt, type ActionResult } from "@/lib/errors";
 import { updateTag } from "next/cache";
 import { MARCA } from "@/lib/marca";
 import { enviarPedidos } from "./pedido";
+import { yaRecogida, type SalidaVenta } from "./estado";
 
 export type CompraEstado = "borrador" | "recibida" | "cancelada";
 export type Condicion = "contado" | "credito";
@@ -60,6 +61,8 @@ export type Compra = {
     enviado: boolean;
     contesto: boolean;
     chat: string | null;
+    /** The pieces were already fetched from the supplier. */
+    recogida: boolean;
   } | null;
 };
 
@@ -79,27 +82,35 @@ export async function listarCompras(): Promise<Compra[]> {
   return (data ?? []) as unknown as Compra[];
 }
 
+const COLS_RULI =
+  "folio_pedido, sale_id, ticket_at, wa_estado, wa_clave, respondio_at, recogida_at, created_by, inventories(name), " +
+  "sales(status, customer_name, surtida_at, en_camino_at, entregada_at)";
+
 // Same list, plus where each one came from. Apart because these columns exist
 // only in Ruli's database.
 async function listarComprasRuli(): Promise<Compra[]> {
   const { data, error } = await insforgeAdmin.database
     .from("compras")
     .select(
-      `${COLS}, folio_pedido, sale_id, ticket_at, wa_estado, wa_clave, respondio_at, created_by, proveedores(nombre), ` +
-        "inventories(name), sales(status, customer_name), " +
+      `${COLS}, ${COLS_RULI}, proveedores(nombre), ` +
         "compra_items(id, product_id, qty, costo_unitario_cents, costo_proveedor_cents, line_total_cents, products(sku, name))",
     )
     .order("fecha_ingreso", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(200);
   if (error) throw new Error(error.message ?? "No se pudieron leer las compras");
-  const filas = (data ?? []) as unknown as (Compra & {
+  return conVenta(data ?? []);
+}
+
+async function conVenta(data: unknown[]): Promise<Compra[]> {
+  const filas = data as (Compra & {
     wa_estado: string | null;
     wa_clave: string | null;
     respondio_at: string | null;
+    recogida_at: string | null;
     created_by: string;
     inventories: { name: string } | null;
-    sales: { status: string; customer_name: string | null } | null;
+    sales: ({ status: string; customer_name: string | null } & SalidaVenta) | null;
   })[];
   const deVenta = filas.filter((c) => c.sale_id);
   if (!deVenta.length) return filas;
@@ -121,6 +132,7 @@ async function listarComprasRuli(): Promise<Compra[]> {
           enviado: c.wa_estado === "enviado",
           contesto: !!c.respondio_at,
           chat: c.wa_clave,
+          recogida: yaRecogida(c.recogida_at, c.sales),
         }
       : null,
   }));
@@ -133,6 +145,23 @@ export async function mandarPedidoDeCompra(compraId: string): Promise<ActionResu
     const [r] = await enviarPedidos({ compraId }, null);
     if (!r) throw new Error("Esa compra no tiene pedido que enviar");
     if (!r.enviado) throw new Error(`No se envió. ${r.error ?? ""}`.trim());
+    return null;
+  });
+}
+
+/** "Ya se recogió" on a purchase born from a sale, and its undo. */
+export async function marcarRecogida(compraId: string, recogida: boolean): Promise<ActionResult> {
+  return attempt("marcarRecogida", async () => {
+    const userId = await assertPermiso("abastecer");
+    const { data, error } = await insforgeAdmin.database
+      .from("compras")
+      .update({ recogida_at: recogida ? new Date().toISOString() : null, recogida_por: recogida ? userId : null })
+      .eq("id", compraId)
+      .eq("estado", "recibida")
+      .not("sale_id", "is", null)
+      .select("id");
+    if (error) throw new Error(error.message ?? "No se guardó");
+    if (!data?.length) throw new Error("Esa compra ya no está por recoger");
     return null;
   });
 }
@@ -155,12 +184,13 @@ export async function getCompra(id: string): Promise<Compra | null> {
   const { data } = await insforgeAdmin.database
     .from("compras")
     .select(
-      `${COLS}, ${MARCA.id === "ruli" ? "folio_pedido, sale_id, ticket_at, " : ""}proveedores(nombre), ` +
+      `${COLS}, ${MARCA.id === "ruli" ? `${COLS_RULI}, ` : ""}proveedores(nombre), ` +
         `compra_items(id, product_id, qty, costo_unitario_cents, ${MARCA.id === "ruli" ? "costo_proveedor_cents, " : ""}line_total_cents, pagado_cents, products(sku, name, price_cents))`,
     )
     .eq("id", id)
     .maybeSingle();
-  return (data as unknown as Compra) ?? null;
+  if (!data) return null;
+  return MARCA.id === "ruli" ? (await conVenta([data]))[0] : (data as unknown as Compra);
 }
 
 export type CompraInput = {

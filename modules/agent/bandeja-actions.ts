@@ -7,7 +7,8 @@ import { assertPermiso } from "@/lib/auth/profile";
 import { attempt, type ActionResult } from "@/lib/errors";
 import { enviarTexto } from "@/lib/kapso";
 import { cargarHistorial, guardarMensaje } from "./memoria";
-import { estadoConversacion, marcarAsesor } from "./handoff";
+import { estadoConversacion, marcarAsesor, marcarCobranza } from "./handoff";
+import { esCobranza } from "./secciones";
 import { detectarCliente } from "./cliente";
 import { responderMensaje } from "./inventory-agent";
 
@@ -25,6 +26,13 @@ export type ConversacionBandeja = {
   mensajes: number;
   /** Who this number is within its customer ("Juan, mecánico"). */
   quien: string | null;
+  /** Set when this number is a supplier's: the chat is about purchases. */
+  proveedor: string | null;
+  /** The person handling it, once someone takes it or answers from the app. */
+  asesor_id: string | null;
+  asesor: string | null;
+  /** The chat is about what the customer owes. */
+  cobranza: boolean;
 };
 
 export type MensajeBandeja = {
@@ -44,9 +52,28 @@ export async function listarConversaciones(): Promise<ConversacionBandeja[]> {
     ...c,
     mensajes: Number(c.mensajes),
   }));
-  const etiquetas = await etiquetasDe([...new Set(convs.map((c) => c.cliente_id).filter((x): x is string => !!x))]);
+  const DB = insforgeAdmin.database;
+  const [etiquetas, { data: provs }, { data: llevan }] = await Promise.all([
+    etiquetasDe([...new Set(convs.map((c) => c.cliente_id).filter((x): x is string => !!x))]),
+    DB.from("proveedores").select("nombre, telefono").not("telefono", "is", null),
+    DB.from("conversaciones").select("numero, asesor_id, cobranza_at").or("asesor_id.not.is.null,cobranza_at.not.is.null"),
+  ]);
+  const proveedores = new Map(
+    ((provs ?? []) as { nombre: string; telefono: string }[]).filter((p) => diez(p.telefono).length === 10).map((p) => [diez(p.telefono), p.nombre]),
+  );
+  const marcas = (llevan ?? []) as { numero: string; asesor_id: string | null; cobranza_at: string | null }[];
+  const lleva = new Map(marcas.filter((x) => x.asesor_id).map((x) => [x.numero, x.asesor_id!]));
+  const cobranza = new Set(marcas.filter((x) => x.cobranza_at).map((x) => x.numero));
+  const { data: perfiles } = lleva.size
+    ? await DB.from("profiles").select("id, full_name").in("id", [...new Set(lleva.values())])
+    : { data: [] };
+  const nombre = new Map(((perfiles ?? []) as { id: string; full_name: string | null }[]).map((p) => [p.id, p.full_name]));
   return convs.map((c) => ({
     ...c,
+    proveedor: proveedores.get(diez(c.telefono ?? c.clave)) ?? null,
+    asesor_id: lleva.get(c.clave) ?? null,
+    asesor: lleva.has(c.clave) ? (nombre.get(lleva.get(c.clave)!) ?? "Asesor") : null,
+    cobranza: cobranza.has(c.clave),
     quien: c.cliente_id ? (etiquetas.get(`${c.cliente_id}:${diez(c.telefono ?? c.clave)}`) ?? null) : null,
   }));
 }
@@ -108,15 +135,30 @@ export async function tomarConversacion(
   tomar: boolean,
 ): Promise<ActionResult<null>> {
   return attempt("tomarConversacion", async () => {
-    await assertPermiso("pos_vender");
+    const userId = await assertPermiso("pos_vender");
     const { error } = await insforgeAdmin.database.rpc("wa_tomar", {
       p_clave: clave,
       p_tomar: tomar,
       p_motivo: tomar ? "Un asesor tomó la conversación" : null,
     });
     if (error) throw new Error(error.message ?? "No se pudo cambiar el control");
+    await ponerAsesor(clave, tomar ? userId : null);
     return null;
   });
+}
+
+/** Move a chat to Cobranza, or back to where it was. */
+export async function ponerCobranza(clave: string, si: boolean): Promise<ActionResult<null>> {
+  return attempt("ponerCobranza", async () => {
+    await assertPermiso("pos_vender");
+    await marcarCobranza(clave, si);
+    return null;
+  });
+}
+
+async function ponerAsesor(clave: string, userId: string | null): Promise<void> {
+  const { error } = await insforgeAdmin.database.from("conversaciones").update({ asesor_id: userId }).eq("numero", clave);
+  if (error) throw new Error(error.message ?? "No se guardó quién lleva la conversación");
 }
 
 /**
@@ -135,7 +177,7 @@ export async function responder(
   texto: string,
 ): Promise<ActionResult<null>> {
   return attempt("responder", async () => {
-    await assertPermiso("pos_vender");
+    const userId = await assertPermiso("pos_vender");
     const cuerpo = texto.trim();
     if (!cuerpo) throw new Error("Escribe un mensaje");
 
@@ -146,9 +188,13 @@ export async function responder(
       p_tomar: true,
       p_motivo: "Un asesor respondió desde la app",
     });
+    // Whoever answers is the one handling it. Not worth losing the reply over.
+    await ponerAsesor(clave, userId).catch((e) => console.error("responder:", e));
 
     await enviarTexto(numeroWhatsApp(), telefono, cuerpo, bsuid || undefined);
     await guardarMensaje(clave, "asesor", cuerpo);
+    // The message is out: a failed label must not read as a failed send.
+    if (esCobranza(cuerpo)) await marcarCobranza(clave, true).catch((e) => console.error("responder:", e));
     return null;
   });
 }

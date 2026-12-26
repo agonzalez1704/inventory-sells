@@ -1,7 +1,9 @@
 "use server";
 
 import { insforgeAdmin } from "@/lib/insforge/admin";
-import { assertPermiso } from "@/lib/auth/profile";
+import { assertPermiso, permisosDe } from "@/lib/auth/profile";
+import { MARCA } from "@/lib/marca";
+import { folioVenta } from "@/modules/compras/estado";
 
 export type MovimientoCardex = {
   id: string;
@@ -67,6 +69,7 @@ const TITULO: Record<string, string> = {
   adjustment: "Ajuste manual",
   import: "Carga inicial",
   reserva: "Reserva",
+  traspaso: "Traspaso",
 };
 
 /** Adjustments made from the product panel carry a fixed reason. */
@@ -86,7 +89,8 @@ export async function getCardex(
   movimientos: MovimientoCardex[];
   resumen: CardexResumen;
 }> {
-  await assertPermiso("inventario_ver");
+  const userId = await assertPermiso("inventario_ver");
+  const ruli = MARCA.id === "ruli";
 
   const { data: prod } = await insforgeAdmin.database
     .from("products")
@@ -109,6 +113,8 @@ export async function getCardex(
     .select("id, delta, reason, motivo, ref_id, note, created_by, created_at")
     .eq("product_id", productId)
     .order("created_at", { ascending: false })
+    // Bought and sold in one transaction share the time: the sale came second.
+    .order("delta", { ascending: true })
     .limit(limite);
   const movs = (movData ?? []) as {
     id: string;
@@ -123,17 +129,19 @@ export async function getCardex(
 
   // Resolve the references in batches rather than per row.
   const compraIds = movs
-    .filter((m) => m.reason.startsWith("purchase") && m.ref_id)
+    // In Ruli the almacén a sold piece was bought from logs a traspaso that
+    // points at the purchase; a real traspaso's id matches none.
+    .filter((m) => (m.reason.startsWith("purchase") || (ruli && m.reason === "traspaso")) && m.ref_id)
     .map((m) => m.ref_id!);
   const saleIds = movs.filter((m) => m.reason === "sale" && m.ref_id).map((m) => m.ref_id!);
   const userIds = [...new Set(movs.map((m) => m.created_by).filter(Boolean))] as string[];
 
-  const [{ data: compras }, { data: costos }, { data: ventas }, { data: profs }] =
+  const [{ data: compras }, { data: costos }, { data: ventas }, { data: profs }, { data: deVentas }, perms] =
     await Promise.all([
       compraIds.length
         ? insforgeAdmin.database
             .from("compras")
-            .select("id, folio_factura, fecha_ingreso, proveedores(nombre)")
+            .select(`id, folio_factura, fecha_ingreso, proveedores(nombre)${ruli ? ", folio_pedido, sale_id, sales(customer_name, sold_by)" : ""}`)
             .in("id", compraIds)
         : Promise.resolve({ data: [] }),
       compraIds.length
@@ -146,12 +154,22 @@ export async function getCardex(
       saleIds.length
         ? insforgeAdmin.database
             .from("sales")
-            .select("id, customer_name, total_cents")
+            .select("id, customer_name, total_cents, sold_by")
             .in("id", saleIds)
         : Promise.resolve({ data: [] }),
       userIds.length
         ? insforgeAdmin.database.from("profiles").select("id, full_name").in("id", userIds)
         : Promise.resolve({ data: [] }),
+      // The other way round: what was bought to make each of these sales.
+      ruli && saleIds.length
+        ? insforgeAdmin.database
+            .from("compras")
+            .select("sale_id, folio_pedido, proveedores(nombre), compra_items!inner(product_id)")
+            .eq("compra_items.product_id", productId)
+            .neq("estado", "cancelada")
+            .in("sale_id", saleIds)
+        : Promise.resolve({ data: [] }),
+      permisosDe(),
     ]);
 
   const compraDe = new Map(
@@ -159,6 +177,9 @@ export async function getCardex(
       id: string;
       folio_factura: string | null;
       proveedores: { nombre: string } | null;
+      folio_pedido?: string | null;
+      sale_id?: string | null;
+      sales?: { customer_name: string | null; sold_by: string | null } | null;
     }[]).map((c) => [c.id, c]),
   );
   const costoDe = new Map(
@@ -168,10 +189,20 @@ export async function getCardex(
     ]),
   );
   const ventaDe = new Map(
-    ((ventas ?? []) as { id: string; customer_name: string | null; total_cents: number }[]).map(
+    ((ventas ?? []) as { id: string; customer_name: string | null; total_cents: number; sold_by: string | null }[]).map(
       (v) => [v.id, v],
     ),
   );
+  const pedidoDe = new Map<string, string>();
+  for (const c of (deVentas ?? []) as unknown as { sale_id: string; folio_pedido: string | null; proveedores: { nombre: string } | null }[])
+    pedidoDe.set(
+      c.sale_id,
+      [pedidoDe.get(c.sale_id), `${c.proveedores?.nombre ?? "proveedor"} (${c.folio_pedido ?? "sin folio"})`].filter(Boolean).join(" y "),
+    );
+  // A seller only opens their own sales; a link to somebody else's leads nowhere.
+  const veVentas = perms.has("admin_total") || perms.has("ventas_ver");
+  const verVenta = (id: string, vendio: string | null | undefined) =>
+    ruli && (veVentas || vendio === userId) ? `/mis-ventas?venta=${id}` : null;
   const nombreDe = new Map(
     ((profs ?? []) as { id: string; full_name: string | null }[]).map((u) => [
       u.id,
@@ -191,16 +222,24 @@ export async function getCardex(
     let costo: number | null = null;
     let href: string | null = null;
 
-    if (m.reason.startsWith("purchase") && m.ref_id) {
-      const c = compraDe.get(m.ref_id);
-      if (c) {
-        detalle = [c.folio_factura || "Sin folio", c.proveedores?.nombre].filter(Boolean).join(" · ");
+    let titulo: string | null = null;
+    const compra = m.ref_id ? compraDe.get(m.ref_id) : undefined;
+
+    if (compra || (m.reason.startsWith("purchase") && m.ref_id)) {
+      if (compra) {
+        const deLaVenta = compra.sale_id && `para la venta ${folioVenta(compra.sale_id)} de ${compra.sales?.customer_name || "Mostrador"}`;
+        detalle = [compra.folio_factura || compra.folio_pedido || "Sin folio", compra.proveedores?.nombre, deLaVenta].filter(Boolean).join(" · ");
         href = `/compras/${m.ref_id}`;
+        if (m.reason === "traspaso") titulo = m.delta < 0 ? "Se pidió para una venta" : "Regresó: compra cancelada";
       }
-      costo = costoDe.get(m.ref_id) ?? null;
+      if (m.reason.startsWith("purchase")) costo = costoDe.get(m.ref_id!) ?? null;
     } else if (m.reason === "sale" && m.ref_id) {
       const v = ventaDe.get(m.ref_id);
-      if (v) detalle = v.customer_name || "Mostrador";
+      if (v) {
+        const pedido = pedidoDe.get(v.id);
+        detalle = [ruli && folioVenta(v.id), v.customer_name || "Mostrador", pedido && `se compró a ${pedido}`].filter(Boolean).join(" · ");
+        href = verVenta(v.id, v.sold_by);
+      }
     }
 
     return {
@@ -209,7 +248,7 @@ export async function getCardex(
       reason: m.reason,
       delta: Number(m.delta ?? 0),
       saldo: saldoDespues,
-      titulo: m.motivo && m.ref_id ? "Ajuste deshecho" : (m.motivo ? MOTIVO[m.motivo] : null) ?? TITULO[m.reason] ?? m.reason,
+      titulo: m.motivo && m.ref_id ? "Ajuste deshecho" : (m.motivo ? MOTIVO[m.motivo] : null) ?? titulo ?? TITULO[m.reason] ?? m.reason,
       detalle,
       costo_unitario_cents: costo,
       quien: m.created_by ? nombreDe.get(m.created_by) ?? m.created_by : "—",

@@ -6,20 +6,25 @@ const linea = (p: PiezaPedida) =>
     .filter(Boolean)
     .join(" ");
 
-export function textoPedido(quien: string, negocio: string, piezas: PiezaPedida[], folio: string): string {
+/** A supplier with several CEDIS answers on one number: say which one fills it.
+ *  Inside the reference because the approved template has no variable for it. */
+const referencia = (folio: string, almacen: string | null) =>
+  almacen ? `${folio} (para recoger en ${almacen.trim().replace(/\s+/g, " ")})` : folio;
+
+export function textoPedido(quien: string, negocio: string, piezas: PiezaPedida[], folio: string, almacen: string | null): string {
   return [
     `Hola ${quien}, somos ${negocio}. Queremos hacerte este pedido:`,
     ...piezas.map((p) => `• ${linea(p)}`),
-    `Referencia: ${folio}`,
+    `Referencia: ${referencia(folio, almacen)}`,
     "¿Nos confirmas que lo tienes y para cuándo? Gracias.",
   ].join("\n");
 }
 
 /** Template variables can't hold line breaks, and Meta cuts the whole body at
  *  1024 characters. Null: too long to send whole, so it isn't sent at all. */
-export function parametrosPedido(quien: string, piezas: PiezaPedida[], folio: string): string[] | null {
+export function parametrosPedido(quien: string, piezas: PiezaPedida[], folio: string, almacen: string | null): string[] | null {
   const lista = piezas.map(linea).join("; ");
-  return lista.length > 800 ? null : [quien, lista, folio];
+  return lista.length > 800 ? null : [quien, lista, referencia(folio, almacen)];
 }
 
 /** "477 123 4567" → "4771234567"; null when it isn't a Mexican number. */

@@ -14,11 +14,13 @@ import {
   listarConversaciones,
   verHilo,
   tomarConversacion,
+  ponerCobranza,
   responder,
   type ConversacionBandeja,
   type MensajeBandeja,
 } from "./bandeja-actions";
 import { EnsenarDrawer } from "./EnsenarDrawer";
+import { seccionDe, type Seccion } from "./secciones";
 
 // How often the open thread and the list re-read. Polling rather than a
 // realtime subscription: a shop has a handful of live conversations, and this
@@ -62,7 +64,7 @@ type Grupo = {
 };
 
 const nombreDe = (c: ConversacionBandeja) =>
-  c.cliente_nombre ?? c.telefono ?? (c.username ? `@${c.username}` : c.clave);
+  c.cliente_nombre ?? c.proveedor ?? c.telefono ?? (c.username ? `@${c.username}` : c.clave);
 const quienDe = (c: ConversacionBandeja) => c.quien ?? `…${(c.telefono ?? c.clave).slice(-4)}`;
 
 function agrupar(convs: ConversacionBandeja[]): Grupo[] {
@@ -76,11 +78,24 @@ function agrupar(convs: ConversacionBandeja[]): Grupo[] {
   return [...m.values()];
 }
 
+const SECCIONES: [Seccion, string][] = [
+  ["compras", "Compras"],
+  ["cobranza", "Cobranza"],
+  ["ventas", "Ventas"],
+  ["ia", "IA"],
+];
+/** Whose sale it is; a paused chat nobody took yet has no one. */
+const POR_TOMAR = "por_tomar";
+const duenoDe = (c: ConversacionBandeja) => c.asesor_id ?? POR_TOMAR;
+
 export function BandejaView({
+  yo,
   inicial,
   abrir = null,
   puedeEnsenar = false,
 }: {
+  /** The signed-in user's id. */
+  yo: string;
   /** A conversation to open on arrival (?chat=), from a notification. */
   abrir?: string | null;
   inicial: ConversacionBandeja[];
@@ -103,7 +118,9 @@ export function BandejaView({
   const [hayMas, setHayMas] = useState<boolean | null>(null);
   const [cargandoMas, setCargandoMas] = useState(false);
   const [busca, setBusca] = useState("");
-  const [soloAsesor, setSoloAsesor] = useState(false);
+  const [seccion, setSeccion] = useState<Seccion | null>(null);
+  // Within Ventas: one person's chats, or everyone's.
+  const [persona, setPersona] = useState<string | null>(null);
   const [texto, setTexto] = useState("");
   const [enviando, setEnviando] = useState(false);
   // The agent reply being taught from, if the panel is open.
@@ -123,22 +140,34 @@ export function BandejaView({
   const quienPorClave = new Map(grupo?.convs.map((c) => [c.clave, quienDe(c)]) ?? []);
   const visibles = useMemo(() => (filtro ? hilo.filter((m) => m.numero === filtro) : hilo), [hilo, filtro]);
 
-  const esperan = grupos.filter((g) => g.convs.some((c) => c.estado === "asesor")).length;
+  const cuenta = (s: Seccion) => grupos.filter((g) => g.convs.some((c) => seccionDe(c) === s)).length;
+  const nombreDueno = (c: ConversacionBandeja) =>
+    !c.asesor_id ? "Por tomar" : c.asesor_id === yo ? "Yo" : (c.asesor ?? "Asesor");
+  const enVentas = convs.filter((c) => seccionDe(c) === "ventas");
+  // Everyone with a sale now: unclaimed first, then me, then the rest.
+  const lugar = (id: string) => (id === POR_TOMAR ? 0 : id === yo ? 1 : 2);
+  const personas = [...new Map(enVentas.map((c) => [duenoDe(c), nombreDueno(c)]))].sort(
+    (a, b) => lugar(a[0]) - lugar(b[0]) || a[1].localeCompare(b[1], "es"),
+  );
+  // Someone whose last chat moved on has no chip any more: back to everyone.
+  const dueno = seccion === "ventas" && personas.some(([id]) => id === persona) ? persona : null;
+  const enLista = (c: ConversacionBandeja) =>
+    (!seccion || seccionDe(c) === seccion) && (!dueno || duenoDe(c) === dueno);
   const buscado = plano(busca.trim());
   const listados = grupos.filter(
     (g) =>
-      (!soloAsesor || g.convs.some((c) => c.estado === "asesor")) &&
+      g.convs.some(enLista) &&
       (!buscado ||
         plano([g.nombre, ...g.convs.flatMap((c) => [c.telefono, c.username, c.quien])].join(" ")).includes(buscado)),
   );
 
-  function elegir(key: string) {
+  function elegir(key: string, clave: string | null) {
     setEnHilo(true);
     if (key === sel) return;
     abierto.current = key;
     alFinal.current = true;
     setSel(key);
-    setDestino(null);
+    setDestino(clave);
     setFiltro(null);
     setHilo([]);
     setHayMas(null);
@@ -194,12 +223,22 @@ export function BandejaView({
     } else if (alFinal.current) caja.scrollTop = caja.scrollHeight;
   }, [visibles, enHilo]);
 
-  async function alternarControl() {
+  async function controlar(tomar: boolean) {
     if (!actual) return;
-    const tomar = actual.estado === "bot";
     try {
       unwrap(await tomarConversacion(actual.clave, tomar));
       toast.success(tomar ? "Tomaste la conversación" : "Devuelta al bot");
+      refrescar();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Error");
+    }
+  }
+
+  async function moverCobranza() {
+    if (!actual) return;
+    try {
+      unwrap(await ponerCobranza(actual.clave, !actual.cobranza));
+      toast.success(actual.cobranza ? "Ya no está en Cobranza" : "Ahora está en Cobranza");
       refrescar();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error");
@@ -254,27 +293,44 @@ export function BandejaView({
               className="pl-9"
             />
           </div>
-          <div className="flex gap-1.5">
-            <Chip activo={!soloAsesor} onClick={() => setSoloAsesor(false)}>
+          <div role="group" aria-label="Sección" className="flex flex-wrap gap-1.5">
+            <Chip activo={!seccion} onClick={() => setSeccion(null)}>
               Todos {grupos.length}
             </Chip>
-            <Chip activo={soloAsesor} onClick={() => setSoloAsesor(true)}>
-              Con asesor {esperan}
-            </Chip>
+            {SECCIONES.map(([s, nombre]) => (
+              <Chip key={s} activo={seccion === s} onClick={() => setSeccion(s)}>
+                {nombre} {cuenta(s)}
+              </Chip>
+            ))}
           </div>
+          {seccion === "ventas" && personas.length > 0 && (
+            <div role="group" aria-label="Quién la lleva" className="flex flex-wrap gap-1.5 border-t border-border pt-3">
+              <Chip activo={!dueno} onClick={() => setPersona(null)}>
+                Todas
+              </Chip>
+              {personas.map(([id, nombre]) => (
+                <Chip key={id} activo={dueno === id} onClick={() => setPersona(id)}>
+                  {nombre} {grupos.filter((g) => g.convs.some((c) => seccionDe(c) === "ventas" && duenoDe(c) === id)).length}
+                </Chip>
+              ))}
+            </div>
+          )}
         </div>
         <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
           {listados.length === 0 && (
             <li className="px-4 py-8 text-center text-sm text-muted-foreground">
-              {buscado ? "Ningún chat con ese nombre o teléfono" : "Ningún chat espera a un asesor"}
+              {buscado ? "Ningún chat con ese nombre o teléfono" : "No hay chats en esta sección"}
             </li>
           )}
           {listados.map((g) => {
             const c = g.convs[0];
+            // A workshop writes from several numbers: tag the one that put it in this list.
+            const con = g.convs.find((x) => (seccion ? enLista(x) : seccionDe(x) !== "ia")) ?? c;
+            const s = seccionDe(con);
             return (
               <li key={g.key}>
                 <button
-                  onClick={() => elegir(g.key)}
+                  onClick={() => elegir(g.key, seccion ? con.clave : null)}
                   aria-current={sel === g.key ? "true" : undefined}
                   className={cn(
                     "relative w-full cursor-pointer px-4 py-3 text-left transition-colors duration-150 hover:bg-muted/60",
@@ -286,7 +342,14 @@ export function BandejaView({
                 >
                   <div className="flex items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-sm font-medium">{g.nombre}</span>
-                    {g.convs.some((x) => x.estado === "asesor") && <Badge tone="warning">Asesor</Badge>}
+                    <Badge
+                      tone={s === "ventas" && !con.asesor_id ? "warning" : s === "ia" ? "accent" : "neutral"}
+                      className="max-w-32 shrink-0"
+                    >
+                      <span className="truncate">
+                        {s === "ventas" ? nombreDueno(con) : SECCIONES.find(([k]) => k === s)![1]}
+                      </span>
+                    </Badge>
                     <span className="shrink-0 text-xs text-muted-foreground">{fecha(c.ultimo_at)}</span>
                   </div>
                   <p className="mt-1 flex items-center gap-1 text-[13px] text-muted-foreground">
@@ -335,30 +398,30 @@ export function BandejaView({
                   />
                   {actual.estado === "asesor" ? (
                     <span className="text-amber-700 dark:text-amber-400">
-                      Bot en pausa · {actual.motivo ?? "tomada por un asesor"}
+                      Bot en pausa ·{" "}
+                      {actual.asesor_id
+                        ? actual.asesor_id === yo
+                          ? "la llevas tú"
+                          : `la lleva ${actual.asesor}`
+                        : (actual.motivo ?? "nadie la ha tomado")}
                     </span>
                   ) : (
                     <span className="text-muted-foreground">El bot está contestando</span>
                   )}
                 </p>
               </div>
-              <Button
-                variant={actual.estado === "asesor" ? "secondary" : "accent"}
-                onClick={alternarControl}
-                className="shrink-0 px-3"
-              >
-                {actual.estado === "asesor" ? (
-                  <>
-                    <Bot className="h-4 w-4" />
-                    Devolver al bot
-                  </>
-                ) : (
-                  <>
-                    <Hand className="h-4 w-4" />
-                    Tomar control
-                  </>
-                )}
-              </Button>
+              {actual.estado === "asesor" && (
+                <Button variant="secondary" onClick={() => controlar(false)} aria-label="Devolver al bot" className="shrink-0 px-3">
+                  <Bot className="h-4 w-4" />
+                  <span className={cn(actual.asesor_id !== yo && "hidden sm:inline")}>Devolver al bot</span>
+                </Button>
+              )}
+              {(actual.estado === "bot" || actual.asesor_id !== yo) && (
+                <Button variant="accent" onClick={() => controlar(true)} className="shrink-0 px-3">
+                  <Hand className="h-4 w-4" />
+                  Tomar
+                </Button>
+              )}
             </div>
 
             {varios && (
@@ -456,9 +519,20 @@ export function BandejaView({
                   {!enviando && <Send className="h-4 w-4" />}
                 </Button>
               </div>
-              {actual.estado === "bot" && (
-                <p className="text-xs text-muted-foreground">Al enviar tomas el control y el bot queda en pausa.</p>
-              )}
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-muted-foreground">
+                  {actual.estado === "bot" && "Al enviar tomas el control y el bot queda en pausa."}
+                </p>
+                {!actual.proveedor && (
+                  <button
+                    type="button"
+                    onClick={moverCobranza}
+                    className="min-h-9 shrink-0 cursor-pointer rounded-lg px-2 text-xs font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    {actual.cobranza ? "Quitar de Cobranza" : "Pasar a Cobranza"}
+                  </button>
+                )}
+              </div>
             </div>
           </>
         )}

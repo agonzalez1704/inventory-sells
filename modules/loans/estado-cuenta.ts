@@ -1,5 +1,6 @@
 import { formatMXN } from "@/lib/money";
 import { printViaIframe, type TicketData } from "@/lib/ticket";
+import { FRASE_ESTADO_CUENTA, FRASE_RECORDATORIO } from "@/modules/agent/secciones";
 import type { Loan } from "./LoansView";
 
 /**
@@ -141,7 +142,7 @@ export function textoEstadoCuenta(nombre: string, notas: Loan[]): string {
     return `• ${fecha(l.created_at)} — ${piezas}: ${formatMXN(resta(l))}${abono}`;
   });
   return [
-    `Hola ${nombre}, te comparto tu estado de cuenta:`,
+    `Hola ${nombre}, ${FRASE_ESTADO_CUENTA}:`,
     "",
     ...lineas,
     "",
@@ -154,7 +155,7 @@ export function textoRecordatorio(l: Loan): string {
   const piezas = l.sale_items
     .map((it) => `${it.qty > 1 ? `${it.qty}x ` : ""}${it.products?.name ?? "Producto"}`)
     .join(", ");
-  return `Hola ${quienDebe(l)}, te recuerdo la nota del ${fecha(l.created_at)} (${piezas}). Quedan ${formatMXN(resta(l))} por pagar. ¡Gracias!`;
+  return `Hola ${quienDebe(l)}, ${FRASE_RECORDATORIO} ${fecha(l.created_at)} (${piezas}). Quedan ${formatMXN(resta(l))} por pagar. ¡Gracias!`;
 }
 
 /** wa.me link for a Mexican number, with the message ready to review. */
