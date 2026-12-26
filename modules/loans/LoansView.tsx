@@ -3,7 +3,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Globe, HandCoins, Lock, MessageCircle, Printer, Search, User } from "lucide-react";
+import { ChevronDown, Globe, HandCoins, Lock, MessageCircle, Printer, Search, User } from "lucide-react";
+import { mxDia, mxHoy } from "@/lib/caja-range";
 import { formatMXN } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ import { imprimirTicketNavegador } from "@/lib/ticket";
 import type { PickerCustomer } from "@/modules/customers/CustomerPicker";
 import type { SwapProduct } from "@/modules/sales/ItemSwapModal";
 import { PanelNota } from "./PanelNota";
-import type { SurtidoInfo } from "@/modules/surtido/info";
+import { surtidoTexto, type SurtidoInfo } from "@/modules/surtido/info";
 import { SurtidoPill } from "@/modules/surtido/SurtidoBloque";
 import { CobrarPanel } from "./CobrarPanel";
 import { setFiadoPublico } from "@/modules/sales/actions";
@@ -99,6 +100,9 @@ export function LoansView({
 }) {
   const [q, setQ] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todas");
+  // The day the note was made, "" = open end. One day = both the same.
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
   const [panel, setPanel] = useState<Loan | null>(null);
   const [cobrar, setCobrar] = useState<Loan | null>(null);
 
@@ -127,13 +131,15 @@ export function LoansView({
       if (filtro === "vencidas" && diasDe(l.created_at) < 15) return false;
       if (filtro === "abonos" && l.pagado_cents === 0) return false;
       if (filtro === "sin-cliente" && l.cliente && !l.cliente.is_system) return false;
+      const dia = mxDia(l.created_at);
+      if ((desde && dia < desde) || (hasta && dia > hasta)) return false;
       if (!texto) return true;
       const hay = `${l.note ?? ""} ${l.cliente?.nombre ?? ""} ${l.cliente?.telefono ?? ""} ${l.pidio_nombre ?? ""} ${l.pidio_telefono ?? ""} ${l.vendedor ?? ""} ${l.sale_items
         .map((i) => i.products?.name ?? "")
         .join(" ")}`.toLowerCase();
       return hay.includes(texto);
     });
-  }, [loans, q, filtro]);
+  }, [loans, q, filtro, desde, hasta]);
 
   // A debtor with several open notes is one person owing one amount: their
   // notes travel together so nobody collects one and misses the others.
@@ -217,6 +223,50 @@ export function LoansView({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
+              <label className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
+                Desde
+                <Input
+                  type="date"
+                  value={desde}
+                  max={hasta || mxHoy()}
+                  onChange={(e) => setDesde(e.target.value)}
+                  className="h-11 w-full min-w-0 px-2 sm:w-40"
+                />
+              </label>
+              <label className="flex min-w-0 flex-col gap-1 text-sm text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
+                Hasta
+                <Input
+                  type="date"
+                  value={hasta}
+                  min={desde || undefined}
+                  max={mxHoy()}
+                  onChange={(e) => setHasta(e.target.value)}
+                  className="h-11 w-full min-w-0 px-2 sm:w-40"
+                />
+              </label>
+            </div>
+            {(desde || hasta) && (
+              <>
+                <p role="status" className="text-sm tabular-nums">
+                  {visibles.length} {visibles.length === 1 ? "nota" : "notas"} ·{" "}
+                  <b>{formatMXN(visibles.reduce((t, l) => t + restaDe(l), 0))}</b> por cobrar
+                </p>
+                <Button
+                  variant="ghost"
+                  className="h-11"
+                  onClick={() => {
+                    setDesde("");
+                    setHasta("");
+                  }}
+                >
+                  Quitar fechas
+                </Button>
+              </>
+            )}
+          </div>
+
           {sinCliente.length > 0 && filtro !== "sin-cliente" && (
             <button
               type="button"
@@ -235,7 +285,7 @@ export function LoansView({
           )}
 
           {grupos.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">Nada coincide con esa búsqueda.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">Ninguna nota coincide con lo que buscas.</p>
           ) : (
             <div className="space-y-2.5">
               {grupos.map((g) =>
@@ -248,7 +298,7 @@ export function LoansView({
                     onCobrar={() => setCobrar(g.notas[0])}
                   />
                 ) : (
-                  <Grupo key={g.key} nombre={g.nombre} notas={g.notas} pie={pie} onAbrir={setPanel} onCobrar={setCobrar} />
+                  <Grupo key={g.key} nombre={g.nombre} notas={g.notas} abiertas={hermanasDe(g.notas[0]).length + 1} pie={pie} onAbrir={setPanel} onCobrar={setCobrar} />
                 ),
               )}
             </div>
@@ -662,16 +712,35 @@ function TarjetaNota({
 function Grupo({
   nombre,
   notas,
+  abiertas,
   pie,
   onAbrir,
   onCobrar,
 }: {
   nombre: string;
   notas: Loan[];
+  /** How many notes they owe in all; the filters may be showing fewer. */
+  abiertas: number;
   pie: PieNota;
   onAbrir: (l: Loan) => void;
   onCobrar: (l: Loan) => void;
 }) {
+  const [abierto, setAbierto] = useState(false);
+  const alternar = () => setAbierto((a) => !a);
+  const parcial = notas.length < abiertas;
+  const cuantas = parcial ? `${notas.length} de ${abiertas} notas` : `${notas.length} notas`;
+  const avisos = notas.filter((l) => l.cobro_reporte || surtidoTexto(l));
+  const flecha = (
+    <Button
+      variant="secondary"
+      className="h-11 w-11 shrink-0 px-0 sm:h-10 sm:w-10"
+      aria-expanded={abierto}
+      aria-label={`${abierto ? "Ocultar" : "Ver"} las notas de ${nombre}`}
+      onClick={alternar}
+    >
+      <ChevronDown className={cn("h-4 w-4 transition-transform motion-reduce:transition-none", abierto && "rotate-180")} />
+    </Button>
+  );
   const total = notas.reduce((s, l) => s + restaDe(l), 0);
   const abonado = notas.reduce((s, l) => s + l.pagado_cents, 0);
   const suma = notas.reduce((s, l) => s + l.total_cents, 0);
@@ -682,12 +751,12 @@ function Grupo({
   return (
     <div className="space-y-2.5 rounded-2xl border border-border p-3.5 sm:p-4">
       <div className="space-y-3 sm:hidden">
-        <div className="flex items-start gap-3">
+        <div className="flex cursor-pointer items-start gap-3" onClick={alternar}>
           <div className="min-w-0 flex-1">
             <p className="text-[17px] leading-snug font-semibold break-words">{nombre}</p>
             <p className="mt-1.5 flex flex-wrap gap-1.5">
               <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground/80">
-                {notas.length} notas
+                {cuantas}
               </span>
               <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-semibold text-foreground/80">
                 La más vieja, {edad(dias)}
@@ -695,7 +764,7 @@ function Grupo({
             </p>
           </div>
           <div className="shrink-0 text-right">
-            <p className="text-[11px] text-muted-foreground">Debe en total</p>
+            <p className="text-[11px] text-muted-foreground">{parcial ? "De estas notas" : "Debe en total"}</p>
             <p className="text-[22px] font-bold tabular-nums">{formatMXN(total)}</p>
           </div>
         </div>
@@ -714,15 +783,22 @@ function Grupo({
               <MessageCircle className="h-4 w-4 text-emerald-600" />
             </Button>
           )}
+          {flecha}
         </div>
       </div>
       <div className="hidden flex-wrap items-center gap-x-4 gap-y-3 sm:flex">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 cursor-pointer" onClick={alternar}>
           <p className="flex flex-wrap items-center gap-2">
             <span className="truncate font-semibold">{nombre}</span>
             <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-              {notas.length} notas
+              {cuantas}
             </span>
+            {!abierto && avisos.length > 0 && (
+              <>
+                <SurtidoPill s={avisos[0]} />
+                {avisos.length > 1 && <span className="text-xs text-muted-foreground">+{avisos.length - 1}</span>}
+              </>
+            )}
             {tel && <MessageCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600" />}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
@@ -739,7 +815,7 @@ function Grupo({
           </p>
         </div>
         <div className="shrink-0 text-right">
-          <p className="text-[11px] text-muted-foreground">Debe en total</p>
+          <p className="text-[11px] text-muted-foreground">{parcial ? "De estas notas" : "Debe en total"}</p>
           <p className="text-xl font-bold tabular-nums">{formatMXN(total)}</p>
         </div>
         <div className="flex shrink-0 gap-2">
@@ -756,14 +832,17 @@ function Grupo({
               <MessageCircle className="h-4 w-4 text-emerald-600" />
             </Button>
           )}
+          {flecha}
         </div>
       </div>
 
-      <div className="space-y-2 sm:pl-4">
-        {notas.map((l) => (
-          <FilaNota key={l.id} loan={l} pie={pie} compacta onAbrir={() => onAbrir(l)} onCobrar={() => onCobrar(l)} />
-        ))}
-      </div>
+      {abierto && (
+        <div className="space-y-2 sm:pl-4">
+          {notas.map((l) => (
+            <FilaNota key={l.id} loan={l} pie={pie} compacta onAbrir={() => onAbrir(l)} onCobrar={() => onCobrar(l)} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

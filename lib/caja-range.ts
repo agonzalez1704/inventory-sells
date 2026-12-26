@@ -9,6 +9,10 @@ export function mxHoy(): string {
   }).format(new Date());
 }
 
+/** The MX-local day (YYYY-MM-DD) a timestamp falls on. */
+export const mxDia = (iso: string): string =>
+  new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/Mexico_City" });
+
 // [startISO, endISO) in UTC covering the inclusive MX-local date range
 // [from, to] (both YYYY-MM-DD). end is the day AFTER `to` at MX midnight.
 export function rangoUTC(from: string, to: string): {
