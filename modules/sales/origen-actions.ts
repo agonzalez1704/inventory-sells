@@ -9,6 +9,8 @@ export type OrigenPieza = {
   qty: number;
   nombre: string;
   almacen: string;
+  /** The piece's cárdex; null when this person can't open it. */
+  cardex: string | null;
   /** Set when the piece was bought to make this sale. */
   compra: { folio: string; proveedor: string; estado: string; href: string | null } | null;
 };
@@ -33,6 +35,9 @@ export async function origenDeVenta(saleId: string): Promise<OrigenPieza[]> {
   if (error) throw new Error(error.message ?? "No se pudo leer de dónde salió");
   const verCompra = perms.has("admin_total") || perms.has("abastecer");
 
+  const cardexDe = (productId: string) =>
+    perms.has("admin_total") || perms.has("inventario_ver") ? `/inventario/${productId}` : null;
+
   const comprado = new Map<string, number>();
   const filas: OrigenPieza[] = [];
   for (const c of (compras.data ?? []) as unknown as {
@@ -51,6 +56,7 @@ export async function origenDeVenta(saleId: string): Promise<OrigenPieza[]> {
         qty: Number(i.qty),
         nombre: i.products?.name ?? "Pieza",
         almacen: c.inventories?.name ?? "Almacén eliminado",
+        cardex: cardexDe(i.product_id),
         compra: {
           folio: c.folio_pedido ?? "Sin folio",
           proveedor: c.proveedores?.nombre ?? "Proveedor",
@@ -73,6 +79,7 @@ export async function origenDeVenta(saleId: string): Promise<OrigenPieza[]> {
         qty: Number(i.qty) - deCompra,
         nombre: i.products?.name ?? "Pieza",
         almacen: i.products?.inventories?.name ?? "Almacén eliminado",
+        cardex: cardexDe(i.product_id),
         compra: null,
       });
   }

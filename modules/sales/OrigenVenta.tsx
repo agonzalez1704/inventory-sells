@@ -38,13 +38,18 @@ export function OrigenVenta({ saleId }: { saleId: string }) {
               <p className="text-xs text-muted-foreground">
                 {f.qty} × {f.nombre}
               </p>
+              {f.cardex && (
+                <Link href={f.cardex} className="mt-1.5 inline-block font-medium underline underline-offset-2">
+                  Ver cárdex
+                </Link>
+              )}
               {f.compra && (
                 <p className="mt-1.5 flex flex-wrap items-center gap-2">
                   <span>
                     Se compró a {f.compra.proveedor} ·{" "}
                     {f.compra.href ? (
                       <Link href={f.compra.href} className="font-medium underline underline-offset-2">
-                        {f.compra.folio}
+                        Ver compra {f.compra.folio}
                       </Link>
                     ) : (
                       f.compra.folio
